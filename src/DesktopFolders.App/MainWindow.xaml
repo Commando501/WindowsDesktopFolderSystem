@@ -1,0 +1,576 @@
+<Window x:Class="DesktopFolders.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:DesktopFolders.App.ViewModels"
+        xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
+        mc:Ignorable="d"
+        Title="Desktop Folders"
+        Width="1120"
+        Height="720"
+        MinWidth="880"
+        MinHeight="580"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="Manual"
+        FontFamily="{StaticResource AppFont}"
+        Foreground="#F7F7FB">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+
+        <Style x:Key="IconButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="#D8D9E3" />
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="9">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#28FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.72" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.28" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PillButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="#E9EAF2" />
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="BorderBrush" Value="#22FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="13,8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#24FFFFFF" />
+                                <Setter TargetName="Root" Property="BorderBrush" Value="#44FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.72" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource PillButtonStyle}">
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+
+        <Style x:Key="FolderTileButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root" Background="Transparent" CornerRadius="18" Padding="7">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#16FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.72" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="FolderContentItemTemplate" DataType="{x:Type vm:DesktopItemViewModel}">
+            <Grid Width="112" Height="112">
+                <Button Style="{StaticResource FolderTileButtonStyle}"
+                        Command="{Binding DataContext.ActivateItemCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Name}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="72" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Width="58"
+                                Height="58"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                CornerRadius="17"
+                                Background="{Binding AccentBrush}">
+                            <Grid>
+                                <Border Margin="1" CornerRadius="16" BorderBrush="#26FFFFFF" BorderThickness="1" />
+                                <TextBlock Text="{Binding Glyph}"
+                                           Foreground="White"
+                                           FontSize="22"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                                <Border Width="17"
+                                        Height="13"
+                                        Margin="0,-4,5,0"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Background="#55FFFFFF"
+                                        CornerRadius="5,5,3,3">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Row="1" VerticalAlignment="Top">
+                            <TextBlock Text="{Binding Name}"
+                                       Foreground="#F5F5FA"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       TextAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Detail}"
+                                       Margin="0,2,0,0"
+                                       Foreground="#8F93A5"
+                                       FontSize="10"
+                                       TextAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+                <primitives:Thumb Width="20"
+                                  Height="20"
+                                  Margin="0,5,5,0"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Top"
+                                  Cursor="SizeAll"
+                                  DragDelta="FreeformThumb_DragDelta">
+                    <primitives:Thumb.Style>
+                        <Style TargetType="primitives:Thumb">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="primitives:Thumb">
+                                        <Border Background="#EAF8F8FC" CornerRadius="7" BorderBrush="#55FFFFFF" BorderThickness="1">
+                                            <TextBlock Text="✥" Foreground="#26283A" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DataContext.IsEditMode, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </primitives:Thumb.Style>
+                </primitives:Thumb>
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Border Margin="10"
+            Background="#F20A0D16"
+            BorderBrush="#28FFFFFF"
+            BorderThickness="1"
+            CornerRadius="24">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="60" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="34" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="20,0,14,0" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="31" Height="31" Background="#7C5CFC" CornerRadius="10">
+                        <Grid>
+                            <Border Width="14" Height="11" Margin="0,-10,0,0" Background="#C9BFFF" CornerRadius="4,4,2,2" />
+                            <TextBlock Text="▦" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Desktop Folders" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock Text="LOCAL COMPANION · PROTOTYPE" Foreground="#777C91" FontSize="9" FontWeight="SemiBold" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Margin="0,0,8,0"
+                            Padding="11,7"
+                            Style="{StaticResource PillButtonStyle}"
+                            Command="{Binding ToggleEditModeCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="8" Height="8" Margin="0,0,7,0" CornerRadius="4">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#6E7387" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsEditMode}" Value="True">
+                                                <Setter Property="Background" Value="#62E4B0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                            <TextBlock Text="Edit layout" />
+                        </StackPanel>
+                    </Button>
+                    <Button Content="—" Style="{StaticResource IconButtonStyle}" Click="MinimizeButton_Click" ToolTip="Minimize" />
+                    <Button Content="×" Margin="5,0,0,0" Style="{StaticResource IconButtonStyle}" Click="CloseButton_Click" ToolTip="Close" />
+                </StackPanel>
+            </Grid>
+
+            <Grid Grid.Row="1" Margin="14,0,14,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#0DFFFFFF" CornerRadius="18" BorderBrush="#16FFFFFF" BorderThickness="1">
+                    <Grid Margin="18">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="YOUR DESKTOP" Foreground="#767B90" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Grid.Row="1"
+                                   Margin="0,8,0,15"
+                                   Text="Folders that stay close without changing your files."
+                                   Foreground="#B3B6C5"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                        <ItemsControl Grid.Row="2" ItemsSource="{Binding DesktopFolders}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:FolderViewModel}">
+                                    <Button Width="125"
+                                            Height="135"
+                                            Margin="0,0,8,8"
+                                            Style="{StaticResource FolderTileButtonStyle}"
+                                            Command="{Binding DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.Name="{Binding Name}">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="82" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+                                            <Grid Width="82" Height="68" VerticalAlignment="Center">
+                                                <Border Margin="0,10,0,0" Background="{Binding TileBrush}" CornerRadius="17" />
+                                                <Border Width="34"
+                                                        Height="16"
+                                                        Margin="8,2,0,0"
+                                                        HorizontalAlignment="Left"
+                                                        VerticalAlignment="Top"
+                                                        Background="{Binding SecondaryBrush}"
+                                                        CornerRadius="8,8,3,3" />
+                                                <Border Margin="1,17,1,1" CornerRadius="16" BorderThickness="1" BorderBrush="#32FFFFFF" />
+                                                <TextBlock Text="{Binding Glyph}"
+                                                           Margin="0,10,0,0"
+                                                           Foreground="{Binding TitleBrush}"
+                                                           FontSize="22"
+                                                           FontWeight="Bold"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                            <StackPanel Grid.Row="1" VerticalAlignment="Top">
+                                                <TextBlock Text="{Binding Name}"
+                                                           Foreground="{Binding TitleBrush}"
+                                                           FontSize="13"
+                                                           FontWeight="SemiBold"
+                                                           TextAlignment="Center" />
+                                                <TextBlock Text="{Binding Detail}"
+                                                           Margin="0,3,0,0"
+                                                           Foreground="#7F8497"
+                                                           FontSize="10"
+                                                           TextAlignment="Center" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Grid.Row="3" Margin="0,14,0,0" Padding="11" CornerRadius="12" Background="#0DFFFFFF">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="○" Foreground="#61DDB0" FontSize="15" VerticalAlignment="Center" />
+                                <StackPanel Margin="8,0,0,0">
+                                    <TextBlock Text="Non-destructive" Foreground="#CDD0DC" FontSize="11" FontWeight="SemiBold" />
+                                    <TextBlock Text="Shortcuts only · originals stay put" Foreground="#74798B" FontSize="9" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Column="2">
+                    <Border Background="#08FFFFFF" CornerRadius="21" BorderBrush="#14FFFFFF" BorderThickness="1">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border Width="82" Height="68" Background="#22FFFFFF" CornerRadius="20">
+                                <TextBlock Text="▦" Foreground="#686D82" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Margin="0,18,0,0" Text="Choose a folder" Foreground="#D6D8E2" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                            <TextBlock Margin="0,7,0,0" Text="Your shortcuts open here in a focused popover." Foreground="#777C90" FontSize="12" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{Binding CurrentFolder.PanelBrush}"
+                            CornerRadius="21"
+                            BorderBrush="#30FFFFFF"
+                            BorderThickness="1"
+                            Visibility="{Binding IsFolderOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid ClipToBounds="True">
+                            <TextBlock Text="{Binding CurrentFolder.BackdropGlyph}"
+                                       Margin="0,40,34,0"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Top"
+                                       Foreground="White"
+                                       FontSize="240"
+                                       FontWeight="Bold"
+                                       Opacity="0.045"
+                                       IsHitTestVisible="False" />
+                            <Grid Margin="20">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Content="‹"
+                                            Margin="0,0,8,0"
+                                            Style="{StaticResource IconButtonStyle}"
+                                            Command="{Binding BackCommand}"
+                                            ToolTip="Back" />
+                                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Breadcrumbs}" VerticalAlignment="Center">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="{Binding Name}"
+                                                            Padding="6,4"
+                                                            Foreground="#C8CBD8"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Cursor="Hand"
+                                                            Command="{Binding DataContext.NavigateBreadcrumbCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <TextBlock Text="/" Foreground="#5D6275" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                        <Button Content="Style" Margin="0,0,6,0" Style="{StaticResource PillButtonStyle}" Command="{Binding CycleThemeCommand}" ToolTip="Cycle folder colors and background" />
+                                        <Button Content="×" Style="{StaticResource IconButtonStyle}" Command="{Binding CloseFolderCommand}" ToolTip="Close folder" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Grid.Row="1" Margin="3,18,3,16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding CurrentFolder.Name}"
+                                                   Foreground="{Binding CurrentFolder.TitleBrush}"
+                                                   FontSize="29"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding CurrentFolder.Detail}"
+                                                   Margin="1,4,0,0"
+                                                   Foreground="#969AAC"
+                                                   FontSize="11" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Padding="4" Background="#18FFFFFF" CornerRadius="11" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Grid"
+                                                    Command="{Binding UseGridCommand}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource SegmentButtonStyle}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CurrentFolder.IsGridLayout}" Value="True">
+                                                                <Setter Property="Background" Value="#2CFFFFFF" />
+                                                                <Setter Property="Foreground" Value="White" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="Free form"
+                                                    Command="{Binding UseFreeformCommand}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource SegmentButtonStyle}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CurrentFolder.IsFreeformLayout}" Value="True">
+                                                                <Setter Property="Background" Value="#2CFFFFFF" />
+                                                                <Setter Property="Foreground" Value="White" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <Border Grid.Row="2" Background="#32070A12" CornerRadius="17" BorderBrush="#18FFFFFF" BorderThickness="1">
+                                    <Grid>
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12">
+                                            <ItemsControl ItemsSource="{Binding CurrentFolder.Children}"
+                                                          ItemTemplate="{StaticResource FolderContentItemTemplate}">
+                                                <ItemsControl.Style>
+                                                    <Style TargetType="ItemsControl">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding CurrentFolder.IsGridLayout}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ItemsControl.Style>
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+
+                                        <ItemsControl ItemsSource="{Binding CurrentFolder.Children}"
+                                                      ItemTemplate="{StaticResource FolderContentItemTemplate}">
+                                            <ItemsControl.Style>
+                                                <Style TargetType="ItemsControl">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CurrentFolder.IsFreeformLayout}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ItemsControl.Style>
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <Canvas Background="Transparent" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemContainerStyle>
+                                                <Style TargetType="ContentPresenter">
+                                                    <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                                    <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                                </Style>
+                                            </ItemsControl.ItemContainerStyle>
+                                        </ItemsControl>
+
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CurrentFolder.Children.Count}" Value="0">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <TextBlock Text="＋" Foreground="#777D91" FontSize="26" HorizontalAlignment="Center" />
+                                            <TextBlock Margin="0,8,0,0" Text="Drop shortcuts here" Foreground="#A5A9B9" FontSize="12" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Grid Grid.Row="3" Margin="2,14,2,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Content="＋ Folder" Style="{StaticResource PillButtonStyle}" Command="{Binding AddFolderCommand}" />
+                                    <Button Grid.Column="1" Margin="7,0,0,0" Content="＋ Shortcut" Style="{StaticResource PillButtonStyle}" Command="{Binding AddShortcutCommand}" />
+                                    <TextBlock Grid.Column="3"
+                                               Text="{Binding StatusMessage}"
+                                               Foreground="#8D92A5"
+                                               FontSize="10"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <Grid Grid.Row="2" Margin="23,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Prototype data · no files are moved or launched"
+                           Foreground="#565B6E"
+                           FontSize="9"
+                           VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Fill="#57D4A7" />
+                    <TextBlock Margin="6,0,0,0" Text="IDLE" Foreground="#656B7F" FontSize="9" FontWeight="Bold" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

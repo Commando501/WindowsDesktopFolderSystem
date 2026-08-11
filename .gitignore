@@ -1,0 +1,17 @@
+# Build output
+**/bin/
+**/obj/
+
+# Visual Studio and IDE state
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local application data and diagnostics
+artifacts/
+*.log
+
+# OS files
+Thumbs.db
+Desktop.ini
