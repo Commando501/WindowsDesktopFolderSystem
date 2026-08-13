@@ -275,6 +275,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <TextBlock Text="YOUR DESKTOP" Foreground="#767B90" FontSize="10" FontWeight="Bold" />
                         <TextBlock Grid.Row="1"
@@ -338,7 +339,13 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Grid.Row="3" Margin="0,14,0,0" Padding="11" CornerRadius="12" Background="#0DFFFFFF">
+                        <Button Grid.Row="3"
+                                Margin="0,14,0,0"
+                                Style="{StaticResource PillButtonStyle}"
+                                Command="{Binding AddTopLevelFolderCommand}"
+                                Content="+ Top-level folder"
+                                AutomationProperties.Name="Create top-level folder" />
+                        <Border Grid.Row="4" Margin="0,10,0,0" Padding="11" CornerRadius="12" Background="#0DFFFFFF">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="○" Foreground="#61DDB0" FontSize="15" VerticalAlignment="Center" />
                                 <StackPanel Margin="8,0,0,0">

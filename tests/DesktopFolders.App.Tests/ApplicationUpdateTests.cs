@@ -80,6 +80,32 @@ internal static class ApplicationUpdateTests
             TestSupport.Assert(string.IsNullOrEmpty(verifiedStartInfo.Verb), "The installer launch requested elevation.");
         });
 
+    public static async Task AcceptanceUsesTheExactVerifiedInstaller()
+    {
+        var version = SemanticVersion.Parse("2.1.0");
+        var verified = new VerifiedInstaller(
+            @"C:\Users\Example\AppData\Local\DesktopFolders\updates\DesktopFolders-update-exact.exe",
+            29,
+            version);
+        var gateway = new RecordingUpdateGateway(new(UpdateCheckStatus.NoUpdate));
+        var coordinator = new ApplicationUpdateCoordinator(
+            gateway,
+            SemanticVersion.Parse("2.0.0"),
+            @"C:\Users\Example\AppData\Local\DesktopFolders\updates");
+        var accept = typeof(ApplicationUpdateCoordinator).GetMethod(
+            "AcceptAsync",
+            [typeof(VerifiedInstaller), typeof(CancellationToken)]);
+        TestSupport.Assert(accept is not null, "Application update acceptance has not been integrated.");
+
+        var task = accept!.Invoke(coordinator, [verified, CancellationToken.None]) as Task
+            ?? throw new InvalidOperationException("Update acceptance did not return a Task.");
+        await task;
+
+        TestSupport.Assert(
+            ReferenceEquals(gateway.AcceptedInstaller, verified),
+            "The exact verified-installer result was replaced before acceptance.");
+    }
+
     private sealed class RecordingUpdateGateway(
         UpdateCheckResult checkResult,
         VerifiedInstaller? verifiedInstaller = null) : IApplicationUpdateGateway
@@ -87,6 +113,7 @@ internal static class ApplicationUpdateTests
         public int DownloadCalls { get; private set; }
         public UpdateCandidate? DownloadedCandidate { get; private set; }
         public string? DownloadRoot { get; private set; }
+        public VerifiedInstaller? AcceptedInstaller { get; private set; }
 
         public Task<UpdateCheckResult> CheckForUpdateAsync(
             SemanticVersion installedVersion,
@@ -103,6 +130,14 @@ internal static class ApplicationUpdateTests
             DownloadRoot = localAppDataTempRoot;
             return Task.FromResult(
                 verifiedInstaller ?? throw new InvalidOperationException("No verified installer was configured."));
+        }
+
+        public Task AcceptVerifiedInstallerAsync(
+            VerifiedInstaller installer,
+            CancellationToken cancellationToken = default)
+        {
+            AcceptedInstaller = installer;
+            return Task.CompletedTask;
         }
     }
 }

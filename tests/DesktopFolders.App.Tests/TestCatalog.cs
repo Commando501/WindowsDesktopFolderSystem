@@ -8,11 +8,18 @@ internal static class TestCatalog
         ("bootstrap preserves corrupt documents", BootstrapTests.PreservesCorruptDocuments),
         ("mapper round-trips editable fields", MapperTests.RoundTripsEditableFields),
         ("mapper preserves unplaced shortcuts", MapperTests.PreservesUnplacedShortcuts),
+        ("folder creation uses the active container", LibraryEditingTests.CreatesFoldersInTheActiveContainer),
+        ("items rename and shortcuts edit safely", LibraryEditingTests.RenamesItemsAndSafelyEditsShortcuts),
+        ("library structure removal requires confirmation", LibraryEditingTests.RemovesLibraryStructureOnlyAfterConfirmation),
         ("save coordinator persists the latest snapshot", SaveCoordinatorTests.PersistsLatestSnapshot),
         ("launch policy preserves separate fields", LaunchPolicyTests.PreservesSeparateFields),
         ("launch policy rejects unsafe targets", LaunchPolicyTests.RejectsUnsafeTargets),
         ("unconfigured updates never download", ApplicationUpdateTests.UnconfiguredUpdatesNeverDownload),
         ("available updates return the exact verified installer", ApplicationUpdateTests.AvailableUpdatesReturnExactVerifiedInstaller),
-        ("installer activation preserves the exact verified path", ApplicationUpdateTests.InstallerActivationPreservesExactPath)
+        ("installer activation preserves the exact verified path", ApplicationUpdateTests.InstallerActivationPreservesExactPath),
+        ("update acceptance uses the exact verified installer", ApplicationUpdateTests.AcceptanceUsesTheExactVerifiedInstaller),
+        ("diagnostics record bounded privacy-safe events", ApplicationDiagnosticsTests.RecordsBoundedPrivacySafeEvents),
+        ("diagnostics rotate within a storage bound", ApplicationDiagnosticsTests.RotatesWithinAStorageBound),
+        ("window positioning uses selected-monitor DPI", WindowPositioningTests.UsesTheSelectedMonitorAndItsDpi)
     ];
 }

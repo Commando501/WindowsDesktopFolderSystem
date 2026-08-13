@@ -12,6 +12,10 @@ public interface IApplicationUpdateGateway
         UpdateCandidate candidate,
         string localAppDataTempRoot,
         CancellationToken cancellationToken = default);
+
+    Task AcceptVerifiedInstallerAsync(
+        VerifiedInstaller installer,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class UpdateClientGateway(UpdateClient client) : IApplicationUpdateGateway
@@ -26,6 +30,11 @@ public sealed class UpdateClientGateway(UpdateClient client) : IApplicationUpdat
         string localAppDataTempRoot,
         CancellationToken cancellationToken = default) =>
         client.DownloadAndVerifyAsync(candidate, localAppDataTempRoot, cancellationToken);
+
+    public Task AcceptVerifiedInstallerAsync(
+        VerifiedInstaller installer,
+        CancellationToken cancellationToken = default) =>
+        client.AcceptVerifiedInstallerAsync(installer, cancellationToken);
 }
 
 public enum ApplicationUpdatePreparationStatus
@@ -73,5 +82,13 @@ public sealed class ApplicationUpdateCoordinator(
             ApplicationUpdatePreparationStatus.ReadyToInstall,
             $"Update {installer.Version} downloaded and verified",
             installer);
+    }
+
+    public Task AcceptAsync(
+        VerifiedInstaller installer,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(installer);
+        return gateway.AcceptVerifiedInstallerAsync(installer, cancellationToken);
     }
 }

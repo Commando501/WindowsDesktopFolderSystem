@@ -14,6 +14,7 @@ public partial class App : Application
     private LibrarySaveCoordinator? _saveCoordinator;
     private MainWindowViewModel? _viewModel;
     private UpdateClient? _updateClient;
+    private LocalDiagnosticLog? _diagnostics;
     private readonly CancellationTokenSource _shutdownCancellation = new();
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -27,10 +28,17 @@ public partial class App : Application
         var libraryPath = Path.Combine(appDataRoot, "library.json");
         try
         {
+            _diagnostics = LocalDiagnosticLog.Create(appDataRoot);
+            _diagnostics.Record(DiagnosticEvent.Startup, DiagnosticOutcome.Started);
             Directory.CreateDirectory(assetRoot);
             Directory.CreateDirectory(updateRoot);
             var store = new JsonLibraryStore(assetRoot);
             var loaded = await new LibraryBootstrapper(store).LoadOrCreateAsync(libraryPath);
+            _diagnostics.Record(DiagnosticEvent.LibraryLoad, DiagnosticOutcome.Succeeded);
+            if (loaded.Source == LibraryLoadSource.RecoveredBackup)
+            {
+                _diagnostics.Record(DiagnosticEvent.LibraryRecovery, DiagnosticOutcome.Recovered);
+            }
             var initialStatus = loaded.CreatedDefault
                 ? "Created your local desktop-folder library"
                 : loaded.Source == LibraryLoadSource.RecoveredBackup
@@ -49,11 +57,14 @@ public partial class App : Application
             var window = new MainWindow(_viewModel);
             MainWindow = window;
             window.Show();
+            _diagnostics.Record(DiagnosticEvent.Startup, DiagnosticOutcome.Succeeded);
 
             await PrepareUpdateAsync(updateRoot, _shutdownCancellation.Token);
         }
-        catch (LibraryLoadException)
+        catch (LibraryLoadException exception)
         {
+            _diagnostics?.Record(DiagnosticEvent.LibraryLoad, DiagnosticOutcome.Failed, exception);
+            _diagnostics?.Record(DiagnosticEvent.Startup, DiagnosticOutcome.Failed, exception);
             MessageBox.Show(
                 "Desktop Folders could not load either the library or its backup. "
                 + "Your existing files were not overwritten. Restore a known-good library or backup before starting again.",
@@ -62,8 +73,9 @@ public partial class App : Application
                 MessageBoxImage.Error);
             Shutdown(-1);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            _diagnostics?.Record(DiagnosticEvent.Startup, DiagnosticOutcome.Failed, exception);
             MessageBox.Show(
                 "Desktop Folders could not initialize its local data. No shortcut targets were changed.",
                 "Desktop Folders could not start",
@@ -87,8 +99,9 @@ public partial class App : Application
             {
                 _saveCoordinator.DisposeAsync().AsTask().GetAwaiter().GetResult();
             }
-            catch (Exception)
+            catch (Exception exception)
             {
+                _diagnostics?.Record(DiagnosticEvent.Save, DiagnosticOutcome.Failed, exception);
                 MessageBox.Show(
                     "The latest Desktop Folders changes could not be saved. "
                     + "The previous validated library remains available.",
@@ -110,17 +123,19 @@ public partial class App : Application
         }
         try
         {
+            _diagnostics?.Record(DiagnosticEvent.Save, DiagnosticOutcome.Started);
             _saveCoordinator.RequestSave(_viewModel.CreateSnapshot());
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            _diagnostics?.Record(DiagnosticEvent.Save, DiagnosticOutcome.Failed, exception);
             _viewModel.ReportPersistenceFailure();
         }
     }
 
     private void OnSaveFailed(Exception exception)
     {
-        _ = exception;
+        _diagnostics?.Record(DiagnosticEvent.Save, DiagnosticOutcome.Failed, exception);
         Dispatcher.Invoke(() => _viewModel?.ReportPersistenceFailure());
     }
 
@@ -133,6 +148,7 @@ public partial class App : Application
 
         try
         {
+            _diagnostics?.Record(DiagnosticEvent.Update, DiagnosticOutcome.Started);
             _updateClient = UpdateClient.CreateForLocalAppData(
                 UpdateRepositoryConfiguration.BuildDefault,
                 "DesktopFolders");
@@ -142,6 +158,7 @@ public partial class App : Application
                 updateRoot);
             var result = await coordinator.PrepareAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            _diagnostics?.Record(DiagnosticEvent.Update, DiagnosticOutcome.Succeeded);
             _viewModel.ReportUpdateStatus(result.Message);
 
             if (result is not
@@ -162,20 +179,24 @@ public partial class App : Application
                 MessageBoxResult.No);
             if (response != MessageBoxResult.Yes)
             {
+                _diagnostics?.Record(DiagnosticEvent.Update, DiagnosticOutcome.Cancelled);
                 _viewModel.ReportUpdateStatus($"Update {result.Installer.Version} is verified but not installed");
                 return;
             }
 
+            await coordinator.AcceptAsync(result.Installer, cancellationToken);
             LaunchVerifiedInstaller(result.Installer);
         }
         catch (Exception exception) when (exception is UpdateException or InvalidOperationException)
         {
+            _diagnostics?.Record(DiagnosticEvent.Update, DiagnosticOutcome.Failed, exception);
             _viewModel.ReportUpdateStatus($"Update unavailable: {exception.Message}");
         }
         catch (Exception exception) when (
             cancellationToken.IsCancellationRequested
             && exception is OperationCanceledException or ObjectDisposedException)
         {
+            _diagnostics?.Record(DiagnosticEvent.Update, DiagnosticOutcome.Cancelled, exception);
             // The main window closed while the background update operation was still active.
         }
     }
@@ -184,17 +205,21 @@ public partial class App : Application
     {
         if (!VerifiedInstallerLaunchPolicy.TryCreateStartInfo(installer, out var startInfo, out var error))
         {
+            _diagnostics?.Record(DiagnosticEvent.InstallerLaunch, DiagnosticOutcome.Failed);
             _viewModel?.ReportUpdateStatus(error ?? "The verified installer could not be launched.");
             return;
         }
 
         try
         {
+            _diagnostics?.Record(DiagnosticEvent.InstallerLaunch, DiagnosticOutcome.Started);
             Process.Start(startInfo!);
+            _diagnostics?.Record(DiagnosticEvent.InstallerLaunch, DiagnosticOutcome.Succeeded);
             Shutdown();
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            _diagnostics?.Record(DiagnosticEvent.InstallerLaunch, DiagnosticOutcome.Failed, exception);
             _viewModel?.ReportUpdateStatus($"The verified installer could not be launched: {exception.Message}");
         }
     }
