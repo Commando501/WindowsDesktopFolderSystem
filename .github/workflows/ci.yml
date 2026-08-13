@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build, test, and publish smoke test
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        shell: pwsh
+        run: |
+          $testProjects = Get-ChildItem ./tests -Filter *.csproj -File -Recurse | Sort-Object FullName
+          if ($testProjects.Count -eq 0) { throw 'No test harness projects were found.' }
+          foreach ($testProject in $testProjects) {
+            dotnet restore $testProject.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Test restore failed for '$($testProject.FullName)'." }
+          }
+          # Restore the RID-specific App target last. Restoring an App-referencing
+          # test project afterward can replace the App assets file without win-x64.
+          dotnet restore ./src/DesktopFolders.App/DesktopFolders.App.csproj --runtime win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Application restore failed.' }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet build ./src/DesktopFolders.App/DesktopFolders.App.csproj --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
+
+      - name: Run tests
+        shell: pwsh
+        run: |
+          $testProjects = Get-ChildItem ./tests -Filter *.csproj -File -Recurse | Sort-Object FullName
+          if ($testProjects.Count -eq 0) { throw 'No test harness projects were found.' }
+          foreach ($testProject in $testProjects) {
+            dotnet run --project $testProject.FullName --configuration Release --no-restore
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed for '$($testProject.FullName)'." }
+          }
+
+      - name: Publish self-contained app
+        shell: pwsh
+        run: |
+          $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          ./scripts/Publish-App.ps1 -Version $version -NoRestore
+
+      - name: Smoke-test release manifest
+        shell: pwsh
+        run: |
+          $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          $manifestPath = ./scripts/New-ReleaseManifest.ps1 `
+            -Version $version `
+            -InstallerPath ./artifacts/publish/win-x64/DesktopFolders.exe `
+            -ReleaseUrl "https://github.com/OWNER/REPOSITORY/releases/tag/v$version" `
+            -OutputPath ./artifacts/manifest-smoke-test.json
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          if ($manifest.sha256 -notmatch '^[0-9a-f]{64}$') { throw 'Manifest SHA-256 is invalid.' }
+          if ($manifest.updateBehavior -ne 'download-then-prompt') { throw 'Manifest update behavior is invalid.' }
+          if ($manifest.signingRequired -ne $false) { throw 'Unsigned CI manifest unexpectedly requires signing.' }

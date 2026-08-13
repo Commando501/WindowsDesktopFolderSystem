@@ -1,0 +1,202 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Validate release tag
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$') {
+            throw "Tag '$tag' must be v-prefixed SemVer."
+          }
+          $version = $tag.Substring(1)
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          "INSTALLER_NAME=DesktopFolders-Setup-$version.exe" >> $env:GITHUB_ENV
+          "CHECKSUM_NAME=DesktopFolders-Setup-$version.exe.sha256" >> $env:GITHUB_ENV
+          "RELEASE_STAGE=./artifacts/release/$version" >> $env:GITHUB_ENV
+
+      - name: Restore
+        shell: pwsh
+        run: |
+          $testProjects = Get-ChildItem ./tests -Filter *.csproj -File -Recurse | Sort-Object FullName
+          if ($testProjects.Count -eq 0) { throw 'No test harness projects were found.' }
+          foreach ($testProject in $testProjects) {
+            dotnet restore $testProject.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Test restore failed for '$($testProject.FullName)'." }
+          }
+          # Restore the RID-specific App target last. Restoring an App-referencing
+          # test project afterward can replace the App assets file without win-x64.
+          dotnet restore ./src/DesktopFolders.App/DesktopFolders.App.csproj --runtime win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Application restore failed.' }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet build ./src/DesktopFolders.App/DesktopFolders.App.csproj --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
+
+      - name: Run tests
+        shell: pwsh
+        run: |
+          $testProjects = Get-ChildItem ./tests -Filter *.csproj -File -Recurse | Sort-Object FullName
+          if ($testProjects.Count -eq 0) { throw 'No test harness projects were found.' }
+          foreach ($testProject in $testProjects) {
+            dotnet run --project $testProject.FullName --configuration Release --no-restore
+            if ($LASTEXITCODE -ne 0) { throw "Tests failed for '$($testProject.FullName)'." }
+          }
+
+      - name: Publish self-contained app
+        shell: pwsh
+        run: ./scripts/Publish-App.ps1 -Version $env:RELEASE_VERSION -NoRestore
+
+      - name: Sign application binaries (fail-closed when required)
+        shell: pwsh
+        env:
+          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
+          WINDOWS_SIGNING_CERT_THUMBPRINT: ${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $signingSetting = $env:RELEASE_SIGNING_REQUIRED.Trim().ToLowerInvariant()
+          if ($signingSetting -notin @('', 'false', 'true')) {
+            throw 'RELEASE_SIGNING_REQUIRED must be unset, false, or true.'
+          }
+          $mode = if ($signingSetting -eq 'true') { 'Required' } else { 'Disabled' }
+          $targets = Get-ChildItem ./artifacts/publish/win-x64 -Recurse -File |
+            Where-Object { $_.Extension -in '.exe', '.dll' }
+          if ($targets.Count -eq 0) { throw 'No application binaries were found to sign.' }
+          ./scripts/Invoke-CodeSigning.ps1 `
+            -Path $targets.FullName `
+            -Mode $mode `
+            -CertificateThumbprint $env:WINDOWS_SIGNING_CERT_THUMBPRINT `
+            -TimestampUrl $env:WINDOWS_SIGNING_TIMESTAMP_URL
+
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $innoPath = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $innoPath -PathType Leaf)) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+          if (-not (Test-Path -LiteralPath $innoPath -PathType Leaf)) {
+            throw 'ISCC.exe is unavailable after package installation.'
+          }
+          "INNO_COMPILER_PATH=$innoPath" >> $env:GITHUB_ENV
+
+      - name: Compile installer
+        shell: pwsh
+        run: ./scripts/Package-Installer.ps1 -Version $env:RELEASE_VERSION -InnoCompilerPath $env:INNO_COMPILER_PATH
+
+      - name: Sign installer (fail-closed when required)
+        shell: pwsh
+        env:
+          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
+          WINDOWS_SIGNING_CERT_THUMBPRINT: ${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $signingSetting = $env:RELEASE_SIGNING_REQUIRED.Trim().ToLowerInvariant()
+          if ($signingSetting -notin @('', 'false', 'true')) {
+            throw 'RELEASE_SIGNING_REQUIRED must be unset, false, or true.'
+          }
+          $mode = if ($signingSetting -eq 'true') { 'Required' } else { 'Disabled' }
+          ./scripts/Invoke-CodeSigning.ps1 `
+            -Path "./artifacts/installer/$env:INSTALLER_NAME" `
+            -Mode $mode `
+            -CertificateThumbprint $env:WINDOWS_SIGNING_CERT_THUMBPRINT `
+            -TimestampUrl $env:WINDOWS_SIGNING_TIMESTAMP_URL
+
+      - name: Generate updater manifest
+        shell: pwsh
+        env:
+          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
+        run: |
+          $signingSetting = $env:RELEASE_SIGNING_REQUIRED.Trim().ToLowerInvariant()
+          if ($signingSetting -notin @('', 'false', 'true')) {
+            throw 'RELEASE_SIGNING_REQUIRED must be unset, false, or true.'
+          }
+          $manifestParameters = @{
+            Version = $env:RELEASE_VERSION
+            InstallerPath = "./artifacts/installer/$env:INSTALLER_NAME"
+            ReleaseUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:GITHUB_REF_NAME"
+            OutputPath = './artifacts/installer/release-manifest.json'
+          }
+          if ($signingSetting -eq 'true') {
+            $manifestParameters.SigningRequired = $true
+          }
+          ./scripts/New-ReleaseManifest.ps1 @manifestParameters
+
+      - name: Stage explicit release assets
+        shell: pwsh
+        run: |
+          ./scripts/Stage-ReleaseAssets.ps1 `
+            -Version $env:RELEASE_VERSION `
+            -InstallerPath "./artifacts/installer/$env:INSTALLER_NAME" `
+            -ManifestPath ./artifacts/installer/release-manifest.json `
+            -StagingDirectory $env:RELEASE_STAGE
+
+          $actualNames = @(Get-ChildItem -LiteralPath $env:RELEASE_STAGE -File | Select-Object -ExpandProperty Name | Sort-Object)
+          $expectedNames = @($env:INSTALLER_NAME, $env:CHECKSUM_NAME, 'release-manifest.json') | Sort-Object
+          if (Compare-Object -ReferenceObject $expectedNames -DifferenceObject $actualNames) {
+            throw "Release staging contains unexpected or missing assets: $($actualNames -join ', ')."
+          }
+
+      - name: Create immutable release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Release '$env:GITHUB_REF_NAME' already exists; refusing to replace its assets."
+          }
+
+          $arguments = @(
+            'release', 'create', $env:GITHUB_REF_NAME,
+            "$env:RELEASE_STAGE/$env:INSTALLER_NAME",
+            "$env:RELEASE_STAGE/$env:CHECKSUM_NAME",
+            "$env:RELEASE_STAGE/release-manifest.json",
+            '--repo', $env:GITHUB_REPOSITORY,
+            '--verify-tag',
+            '--generate-notes',
+            '--title', "Desktop Folders $env:RELEASE_VERSION"
+          )
+          $precedenceVersion = ($env:RELEASE_VERSION -split '\+', 2)[0]
+          if ($precedenceVersion.Contains('-')) {
+            $arguments += '--prerelease'
+          }
+          else {
+            $arguments += '--latest'
+          }
+
+          & gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }

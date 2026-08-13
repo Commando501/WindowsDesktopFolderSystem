@@ -1,16 +1,62 @@
 # Build output
 **/bin/
 **/obj/
+**/publish/
+artifacts/
+release/
+releases/
+packages/
 
 # Visual Studio and IDE state
 .vs/
 .idea/
 *.user
 *.suo
+*.pubxml.user
+*.publishsettings
 
 # Local application data and diagnostics
-artifacts/
 *.log
+*.dmp
+*.dump
+*.mdmp
+crashdumps/
+AppData/
+.local-app-data/
+local-app-data/
+library.json
+library.json.bak
+
+# Installers and release assets
+DesktopFolders-Setup-*.exe
+*.exe.sha256
+release-manifest.json
+*.msi
+*.msix
+*.appx
+*.nupkg
+*.snupkg
+
+# Secrets, certificates, and private keys
+.env
+.env.*
+!.env.example
+*.secret
+*.secrets.*
+*.token
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+*.cer
+*.crt
+*.der
+*.p7b
+certs/
+certificates/
+private-keys/
+.signing/
 
 # OS files
 Thumbs.db

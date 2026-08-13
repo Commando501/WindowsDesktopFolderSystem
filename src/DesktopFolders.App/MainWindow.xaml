@@ -232,7 +232,7 @@
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="Desktop Folders" FontSize="14" FontWeight="SemiBold" />
-                        <TextBlock Text="LOCAL COMPANION · PROTOTYPE" Foreground="#777C91" FontSize="9" FontWeight="SemiBold" />
+                        <TextBlock Text="LOCAL COMPANION · SHORTCUTS ONLY" Foreground="#777C91" FontSize="9" FontWeight="SemiBold" />
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -562,13 +562,15 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Prototype data · no files are moved or launched"
+                <TextBlock Text="Local library · shortcut targets are never moved or deleted"
                            Foreground="#565B6E"
                            FontSize="9"
                            VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                            AutomationProperties.Name="Update status">
                     <Ellipse Width="6" Height="6" Fill="#57D4A7" />
-                    <TextBlock Margin="6,0,0,0" Text="IDLE" Foreground="#656B7F" FontSize="9" FontWeight="Bold" />
+                    <TextBlock Margin="6,0,0,0" Text="{Binding UpdateStatusMessage}"
+                               Foreground="#656B7F" FontSize="9" FontWeight="Bold" />
                 </StackPanel>
             </Grid>
         </Grid>
