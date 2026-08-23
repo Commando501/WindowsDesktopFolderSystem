@@ -3,6 +3,7 @@ namespace DesktopFolders.Core.Domain;
 public enum LibraryValidationCode
 {
     InvalidValue,
+    LimitExceeded,
     DuplicateId,
     MissingReference,
     DuplicatePlacement,
@@ -21,7 +22,16 @@ public sealed record LibraryValidationResult(IReadOnlyList<LibraryValidationIssu
 
 public static class LibraryValidator
 {
-    public static LibraryValidationResult Validate(DesktopLibrary? library)
+    public static LibraryValidationResult Validate(DesktopLibrary? library) =>
+        ValidateCore(library, managedAssetRoot: null);
+
+    public static LibraryValidationResult Validate(DesktopLibrary? library, string managedAssetRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(managedAssetRoot);
+        return ValidateCore(library, Path.GetFullPath(managedAssetRoot));
+    }
+
+    private static LibraryValidationResult ValidateCore(DesktopLibrary? library, string? managedAssetRoot)
     {
         var issues = new List<LibraryValidationIssue>();
 
@@ -43,6 +53,9 @@ public static class LibraryValidator
         var folders = library.Folders ?? [];
         var shortcuts = library.Shortcuts ?? [];
 
+        AddCountIssue(folders.Count, LibraryLimits.MaxFolders, "folder", issues);
+        AddCountIssue(shortcuts.Count, LibraryLimits.MaxShortcuts, "shortcut", issues);
+
         if (library.Folders is null || folders.Any(folder => folder is null))
         {
             issues.Add(new(
@@ -57,13 +70,15 @@ public static class LibraryValidator
                 "The shortcut collection must not be null or contain null entries."));
         }
 
-        ValidateIds(folders, shortcuts, issues);
+        var boundedFolders = folders.Take(LibraryLimits.MaxFolders + 1).ToList();
+        var boundedShortcuts = shortcuts.Take(LibraryLimits.MaxShortcuts + 1).ToList();
+        ValidateIds(boundedFolders, boundedShortcuts, issues);
 
-        var folderById = folders
+        var folderById = boundedFolders
             .Where(folder => folder is not null)
             .GroupBy(folder => folder.Id)
             .ToDictionary(group => group.Key, group => group.First());
-        var shortcutById = shortcuts
+        var shortcutById = boundedShortcuts
             .Where(shortcut => shortcut is not null)
             .GroupBy(shortcut => shortcut.Id)
             .ToDictionary(group => group.Key, group => group.First());
@@ -84,26 +99,22 @@ public static class LibraryValidator
 
         foreach (var folder in folderById.Values)
         {
-            ValidateFolder(folder, folderById, shortcutById, issues);
+            ValidateFolder(folder, folderById, shortcutById, managedAssetRoot, issues);
         }
 
         foreach (var shortcut in shortcutById.Values)
         {
-            if (string.IsNullOrWhiteSpace(shortcut.Name))
-            {
-                issues.Add(new(
-                    LibraryValidationCode.InvalidValue,
-                    $"Shortcut '{shortcut.Id}' must have a name.",
-                    shortcut.Id));
-            }
-
-            if (string.IsNullOrWhiteSpace(shortcut.Target))
-            {
-                issues.Add(new(
-                    LibraryValidationCode.InvalidValue,
-                    $"Shortcut '{shortcut.Id}' must have a target.",
-                    shortcut.Id));
-            }
+            ValidateRequiredString(shortcut.Name, LibraryLimits.MaxNameLength, "name", "Shortcut", shortcut.Id, issues);
+            ValidateRequiredString(shortcut.Target, LibraryLimits.MaxTargetLength, "target", "Shortcut", shortcut.Id, issues);
+            ValidateOptionalString(shortcut.Arguments, LibraryLimits.MaxArgumentsLength, "arguments", "Shortcut", shortcut.Id, issues);
+            ValidateOptionalString(
+                shortcut.WorkingDirectory,
+                LibraryLimits.MaxWorkingDirectoryLength,
+                "working directory",
+                "Shortcut",
+                shortcut.Id,
+                issues);
+            ValidateShortcutTarget(shortcut, issues);
 
             if (shortcut.Style is null)
             {
@@ -112,6 +123,26 @@ public static class LibraryValidator
                     $"Shortcut '{shortcut.Id}' must have a visual style.",
                     shortcut.Id));
             }
+            else
+            {
+                ValidateColor(shortcut.Style.LabelColor, "label", "Shortcut", shortcut.Id, issues);
+                ValidateAssetPath(
+                    shortcut.Style.IconPath,
+                    managedAssetRoot,
+                    "icon",
+                    "Shortcut",
+                    shortcut.Id,
+                    issues);
+            }
+        }
+
+        var totalPlacements = folderById.Values.Sum(
+            folder => Math.Min((long)(folder.Layout?.Items?.Count ?? 0), LibraryLimits.MaxTotalPlacements + 1L));
+        if (totalPlacements > LibraryLimits.MaxTotalPlacements)
+        {
+            issues.Add(new(
+                LibraryValidationCode.LimitExceeded,
+                $"The library has more than {LibraryLimits.MaxTotalPlacements} item placements."));
         }
 
         ValidateFolderCycles(folderById, issues);
@@ -152,15 +183,10 @@ public static class LibraryValidator
         FolderDefinition folder,
         IReadOnlyDictionary<Guid, FolderDefinition> folderById,
         IReadOnlyDictionary<Guid, ShortcutDefinition> shortcutById,
+        string? managedAssetRoot,
         ICollection<LibraryValidationIssue> issues)
     {
-        if (string.IsNullOrWhiteSpace(folder.Name))
-        {
-            issues.Add(new(
-                LibraryValidationCode.InvalidValue,
-                $"Folder '{folder.Id}' must have a name.",
-                folder.Id));
-        }
+        ValidateRequiredString(folder.Name, LibraryLimits.MaxNameLength, "name", "Folder", folder.Id, issues);
 
         if (folder.Layout is null)
         {
@@ -171,19 +197,20 @@ public static class LibraryValidator
             return;
         }
 
-        if (folder.Layout.Columns <= 0)
+        if (folder.Layout.Columns is <= 0 or > LibraryLimits.MaxColumns)
         {
             issues.Add(new(
                 LibraryValidationCode.InvalidValue,
-                $"Folder '{folder.Id}' must have at least one grid column.",
+                $"Folder '{folder.Id}' grid columns must be between 1 and {LibraryLimits.MaxColumns}.",
                 folder.Id));
         }
 
-        if (!double.IsFinite(folder.Layout.IconSize) || folder.Layout.IconSize <= 0)
+        if (!double.IsFinite(folder.Layout.IconSize)
+            || folder.Layout.IconSize is < LibraryLimits.MinIconSize or > LibraryLimits.MaxIconSize)
         {
             issues.Add(new(
                 LibraryValidationCode.InvalidValue,
-                $"Folder '{folder.Id}' must have a positive, finite icon size.",
+                $"Folder '{folder.Id}' icon size is outside the supported range.",
                 folder.Id));
         }
 
@@ -194,16 +221,42 @@ public static class LibraryValidator
                 $"Folder '{folder.Id}' must have a visual style.",
                 folder.Id));
         }
-        else if (!double.IsFinite(folder.Style.BackgroundOpacity)
-            || folder.Style.BackgroundOpacity is < 0 or > 1)
+        else
         {
-            issues.Add(new(
-                LibraryValidationCode.InvalidValue,
-                $"Folder '{folder.Id}' background opacity must be between 0 and 1.",
-                folder.Id));
+            if (!double.IsFinite(folder.Style.BackgroundOpacity)
+                || folder.Style.BackgroundOpacity is < 0 or > 1)
+            {
+                issues.Add(new(
+                    LibraryValidationCode.InvalidValue,
+                    $"Folder '{folder.Id}' background opacity must be between 0 and 1.",
+                    folder.Id));
+            }
+
+            ValidateColor(folder.Style.LabelColor, "label", "Folder", folder.Id, issues);
+            ValidateColor(folder.Style.BackgroundColor, "background", "Folder", folder.Id, issues);
+            ValidateAssetPath(
+                folder.Style.ClosedIconAssetPath,
+                managedAssetRoot,
+                "closed icon",
+                "Folder",
+                folder.Id,
+                issues);
+            ValidateAssetPath(
+                folder.Style.BackgroundImageAssetPath,
+                managedAssetRoot,
+                "background image",
+                "Folder",
+                folder.Id,
+                issues);
         }
 
         var placements = folder.Layout.Items ?? [];
+        AddCountIssue(
+            placements.Count,
+            LibraryLimits.MaxPlacementsPerFolder,
+            $"item placement in folder '{folder.Id}'",
+            issues,
+            folder.Id);
         if (folder.Layout.Items is null || placements.Any(placement => placement is null))
         {
             issues.Add(new(
@@ -212,7 +265,10 @@ public static class LibraryValidator
                 folder.Id));
         }
 
-        var nonNullPlacements = placements.Where(placement => placement is not null).ToList();
+        var nonNullPlacements = placements
+            .Take(LibraryLimits.MaxPlacementsPerFolder + 1)
+            .Where(placement => placement is not null)
+            .ToList();
         foreach (var duplicate in nonNullPlacements
             .GroupBy(item => (item.Kind, item.TargetId))
             .Where(group => group.Count() > 1))
@@ -248,13 +304,167 @@ public static class LibraryValidator
                     folder.Id));
             }
 
-            if (!double.IsFinite(placement.X) || !double.IsFinite(placement.Y))
+            if (!IsBoundedCoordinate(placement.X) || !IsBoundedCoordinate(placement.Y))
             {
                 issues.Add(new(
                     LibraryValidationCode.InvalidValue,
-                    $"An item in folder '{folder.Id}' has non-finite coordinates.",
+                    $"An item in folder '{folder.Id}' has coordinates outside the supported range.",
                     folder.Id));
             }
+        }
+    }
+
+    private static void AddCountIssue(
+        int count,
+        int maximum,
+        string entityName,
+        ICollection<LibraryValidationIssue> issues,
+        Guid? entityId = null)
+    {
+        if (count > maximum)
+        {
+            issues.Add(new(
+                LibraryValidationCode.LimitExceeded,
+                $"The library has more than {maximum} {entityName}s.",
+                entityId));
+        }
+    }
+
+    private static void ValidateRequiredString(
+        string? value,
+        int maximumLength,
+        string fieldName,
+        string entityKind,
+        Guid entityId,
+        ICollection<LibraryValidationIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            issues.Add(new(
+                LibraryValidationCode.InvalidValue,
+                $"{entityKind} '{entityId}' must have a {fieldName}.",
+                entityId));
+            return;
+        }
+
+        ValidateStringLength(value, maximumLength, fieldName, entityKind, entityId, issues);
+    }
+
+    private static void ValidateOptionalString(
+        string? value,
+        int maximumLength,
+        string fieldName,
+        string entityKind,
+        Guid entityId,
+        ICollection<LibraryValidationIssue> issues)
+    {
+        if (value is not null)
+        {
+            ValidateStringLength(value, maximumLength, fieldName, entityKind, entityId, issues);
+        }
+    }
+
+    private static void ValidateStringLength(
+        string value,
+        int maximumLength,
+        string fieldName,
+        string entityKind,
+        Guid entityId,
+        ICollection<LibraryValidationIssue> issues)
+    {
+        if (value.Length > maximumLength)
+        {
+            issues.Add(new(
+                LibraryValidationCode.LimitExceeded,
+                $"{entityKind} '{entityId}' {fieldName} exceeds {maximumLength} characters.",
+                entityId));
+        }
+    }
+
+    private static bool IsBoundedCoordinate(double value) =>
+        double.IsFinite(value) && Math.Abs(value) <= LibraryLimits.MaxCoordinateMagnitude;
+
+    private static void ValidateColor(
+        string? value,
+        string fieldName,
+        string entityKind,
+        Guid entityId,
+        ICollection<LibraryValidationIssue> issues)
+    {
+        var isValid = value is { Length: 7 or 9 }
+            && value[0] == '#'
+            && value.AsSpan(1).ToString().All(Uri.IsHexDigit);
+        if (!isValid)
+        {
+            issues.Add(new(
+                LibraryValidationCode.InvalidValue,
+                $"{entityKind} '{entityId}' {fieldName} color must use #RRGGBB or #AARRGGBB.",
+                entityId));
+        }
+    }
+
+    private static void ValidateAssetPath(
+        string? value,
+        string? managedAssetRoot,
+        string fieldName,
+        string entityKind,
+        Guid entityId,
+        ICollection<LibraryValidationIssue> issues)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        ValidateOptionalString(
+            value,
+            LibraryLimits.MaxAssetPathLength,
+            $"{fieldName} asset path",
+            entityKind,
+            entityId,
+            issues);
+        if (value.Length > LibraryLimits.MaxAssetPathLength || managedAssetRoot is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var candidatePath = Path.GetFullPath(value, managedAssetRoot);
+            var rootWithSeparator = Path.TrimEndingDirectorySeparator(managedAssetRoot)
+                + Path.DirectorySeparatorChar;
+            if (!candidatePath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add(new(
+                    LibraryValidationCode.InvalidValue,
+                    $"{entityKind} '{entityId}' {fieldName} asset path is outside the managed asset root.",
+                    entityId));
+            }
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            issues.Add(new(
+                LibraryValidationCode.InvalidValue,
+                $"{entityKind} '{entityId}' {fieldName} asset path is invalid.",
+                entityId));
+        }
+    }
+
+    private static void ValidateShortcutTarget(
+        ShortcutDefinition shortcut,
+        ICollection<LibraryValidationIssue> issues)
+    {
+        if (!ShortcutTargetPolicy.TryValidate(
+                shortcut.TargetKind,
+                shortcut.Target,
+                shortcut.Arguments,
+                shortcut.WorkingDirectory,
+                out var error))
+        {
+            issues.Add(new(
+                LibraryValidationCode.InvalidValue,
+                $"Shortcut '{shortcut.Id}' is invalid: {error}",
+                shortcut.Id));
         }
     }
 
@@ -282,6 +492,7 @@ public static class LibraryValidator
             path.Add(folderId);
 
             var children = folderById[folderId].Layout?.Items?
+                .Take(LibraryLimits.MaxPlacementsPerFolder + 1)
                 .Where(item => item is not null
                     && item.Kind == LibraryItemKind.Folder
                     && folderById.ContainsKey(item.TargetId))

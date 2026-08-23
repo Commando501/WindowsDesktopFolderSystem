@@ -1,0 +1,14 @@
+# Repository administrators must enable "Require review from Code Owners" and
+# protect v* tags before relying on these rules.
+
+/.github/workflows/ @Commando501
+/installer/ @Commando501
+/scripts/Invoke-CodeSigning.ps1 @Commando501
+/scripts/New-ReleaseManifest.ps1 @Commando501
+/scripts/Package-Installer.ps1 @Commando501
+/scripts/Publish-App.ps1 @Commando501
+/scripts/Resolve-ReleaseVersion.ps1 @Commando501
+/scripts/Resolve-ReleaseSigningMode.ps1 @Commando501
+/scripts/Stage-ReleaseAssets.ps1 @Commando501
+/scripts/Test-PublishContents.ps1 @Commando501
+/scripts/tests/ @Commando501

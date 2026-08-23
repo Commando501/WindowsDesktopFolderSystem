@@ -1,24 +1,25 @@
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using DesktopFolders.App.Services;
 using DesktopFolders.App.ViewModels;
 
 namespace DesktopFolders.App;
 
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    public MainWindow(MainWindowViewModel viewModel)
     {
         InitializeComponent();
-        DataContext = new MainWindowViewModel();
+        DataContext = viewModel;
         Loaded += PositionAsDesktopCompanion;
     }
 
     private void PositionAsDesktopCompanion(object sender, RoutedEventArgs e)
     {
-        var workArea = SystemParameters.WorkArea;
-        Left = Math.Max(workArea.Left + 24, workArea.Right - ActualWidth - 36);
-        Top = Math.Max(workArea.Top + 24, workArea.Top + 36);
+        var position = DesktopCompanionPositioning.GetInitialPosition(new(ActualWidth, ActualHeight));
+        Left = position.X;
+        Top = position.Y;
     }
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

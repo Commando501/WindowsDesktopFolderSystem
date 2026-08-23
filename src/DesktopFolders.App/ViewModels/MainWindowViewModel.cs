@@ -1,19 +1,44 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using DesktopFolders.App.Services;
+using DesktopFolders.App.Views;
+using DesktopFolders.Core.Domain;
 
 namespace DesktopFolders.App.ViewModels;
 
 public sealed class MainWindowViewModel : ViewModelBase
 {
+    private readonly Guid _rootFolderId;
+    private readonly Dictionary<Guid, FolderViewModel> _foldersById;
+    private readonly Dictionary<Guid, ShortcutDefinition> _shortcutsById;
+    private readonly ShortcutLauncher _shortcutLauncher;
+    private readonly IShortcutCreationService _shortcutCreationService;
     private FolderViewModel? _currentFolder;
     private bool _isEditMode;
     private int _folderSequence = 1;
-    private int _shortcutSequence = 1;
-    private string _statusMessage = "Ready";
+    private string _statusMessage;
+    private string _updateStatusMessage;
 
-    public MainWindowViewModel()
+    public MainWindowViewModel(
+        LibraryViewModelGraph graph,
+        ShortcutLauncher shortcutLauncher,
+        IShortcutCreationService shortcutCreationService,
+        string initialStatus = "Ready",
+        string initialUpdateStatus = "Checking for updates…")
     {
+        ArgumentNullException.ThrowIfNull(graph);
+        _rootFolderId = graph.RootFolderId;
+        _foldersById = graph.FoldersById.ToDictionary(pair => pair.Key, pair => pair.Value);
+        _shortcutsById = graph.ShortcutsById.ToDictionary(pair => pair.Key, pair => pair.Value);
+        _shortcutLauncher = shortcutLauncher;
+        _shortcutCreationService = shortcutCreationService;
+        _statusMessage = initialStatus;
+        _updateStatusMessage = initialUpdateStatus;
+
         OpenFolderCommand = new RelayCommand(OpenFolderFromParameter);
         ActivateItemCommand = new RelayCommand(ActivateItem);
         NavigateBreadcrumbCommand = new RelayCommand(NavigateToBreadcrumb);
@@ -22,13 +47,26 @@ public sealed class MainWindowViewModel : ViewModelBase
         ToggleEditModeCommand = new RelayCommand(() => IsEditMode = !IsEditMode);
         UseGridCommand = new RelayCommand(() => SetLayout(FolderLayoutMode.Grid));
         UseFreeformCommand = new RelayCommand(() => SetLayout(FolderLayoutMode.Freeform));
-        AddFolderCommand = new RelayCommand(AddFolder);
+        AddFolderCommand = new RelayCommand(() => AddFolder(CurrentFolder ?? _foldersById[_rootFolderId]));
+        AddTopLevelFolderCommand = new RelayCommand(() => AddFolder(_foldersById[_rootFolderId]));
         AddShortcutCommand = new RelayCommand(AddShortcut);
         CycleThemeCommand = new RelayCommand(CycleTheme);
 
-        SeedSamples();
-        OpenFolder(DesktopFolders[0]);
+        foreach (var folder in graph.RootFolder.Children.OfType<FolderViewModel>())
+        {
+            DesktopFolders.Add(folder);
+        }
+        foreach (var folder in _foldersById.Values)
+        {
+            SubscribeFolder(folder);
+        }
+        if (DesktopFolders.Count > 0)
+        {
+            OpenFolder(DesktopFolders[0]);
+        }
     }
+
+    public event EventHandler? LibraryChanged;
 
     public ObservableCollection<FolderViewModel> DesktopFolders { get; } = [];
 
@@ -68,27 +106,116 @@ public sealed class MainWindowViewModel : ViewModelBase
         private set => SetProperty(ref _statusMessage, value);
     }
 
+    public string UpdateStatusMessage
+    {
+        get => _updateStatusMessage;
+        private set => SetProperty(ref _updateStatusMessage, value);
+    }
+
     public ICommand OpenFolderCommand { get; }
-
     public ICommand ActivateItemCommand { get; }
-
     public ICommand NavigateBreadcrumbCommand { get; }
-
     public RelayCommand BackCommand { get; }
-
     public ICommand CloseFolderCommand { get; }
-
     public ICommand ToggleEditModeCommand { get; }
-
     public ICommand UseGridCommand { get; }
-
     public ICommand UseFreeformCommand { get; }
-
     public ICommand AddFolderCommand { get; }
-
+    public ICommand AddTopLevelFolderCommand { get; }
     public ICommand AddShortcutCommand { get; }
-
     public ICommand CycleThemeCommand { get; }
+
+    public DesktopLibrary CreateSnapshot() =>
+        LibraryViewModelMapper.ToLibrary(_rootFolderId, _foldersById.Values, _shortcutsById.Values);
+
+    public bool TryRenameItem(DesktopItemViewModel item, string name)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (!TryNormalizeName(name, out var normalizedName))
+        {
+            return false;
+        }
+
+        if (item.Kind == DesktopItemKind.Shortcut)
+        {
+            var definition = DefinitionFrom(item) with { Name = normalizedName };
+            ApplyShortcutDefinition(definition);
+        }
+        else
+        {
+            item.Rename(normalizedName);
+        }
+
+        StatusMessage = $"Renamed to {normalizedName}";
+        return true;
+    }
+
+    public bool TryEditShortcut(DesktopItemViewModel item, ShortcutDefinition replacement)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(replacement);
+        if (item.Kind != DesktopItemKind.Shortcut)
+        {
+            StatusMessage = "Only shortcuts can use shortcut settings.";
+            return false;
+        }
+        if (!TryNormalizeName(replacement.Name, out var normalizedName))
+        {
+            return false;
+        }
+        if (!ShortcutTargetPolicy.TryValidate(
+                replacement.TargetKind,
+                replacement.Target,
+                replacement.Arguments,
+                replacement.WorkingDirectory,
+                out var error))
+        {
+            StatusMessage = error ?? "The shortcut settings are not safe.";
+            return false;
+        }
+
+        var normalized = replacement with { Id = item.Id, Name = normalizedName };
+        ApplyShortcutDefinition(normalized);
+        StatusMessage = $"Updated {normalizedName}";
+        return true;
+    }
+
+    public bool TryRemoveItem(DesktopItemViewModel item, Func<string, bool> confirm)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(confirm);
+
+        var confirmation = item is FolderViewModel folder && folder.Children.Count > 0
+            ? $"Remove '{item.Name}' and its nested folders from this library? Shortcuts inside will remain unplaced. Shortcut targets will never be moved or deleted."
+            : $"Remove '{item.Name}' from this library? Its target will never be moved or deleted.";
+        if (!confirm(confirmation))
+        {
+            StatusMessage = "Removal canceled";
+            return false;
+        }
+
+        if (item is FolderViewModel folderToRemove)
+        {
+            RemoveFolderTree(folderToRemove);
+        }
+        else
+        {
+            _shortcutsById.Remove(item.Id);
+            RemovePlacements(item.Id, DesktopItemKind.Shortcut);
+        }
+
+        StatusMessage = $"Removed {item.Name} from the library. Targets were left untouched.";
+        return true;
+    }
+
+    public void ReportPersistenceFailure() =>
+        StatusMessage = "Changes could not be saved. Your existing library was left intact.";
+
+    public void ReportUpdateStatus(string message)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        UpdateStatusMessage = message;
+    }
 
     private void OpenFolderFromParameter(object? parameter)
     {
@@ -111,10 +238,8 @@ public sealed class MainWindowViewModel : ViewModelBase
             {
                 Breadcrumbs.Clear();
             }
-
             Breadcrumbs.Add(folder);
         }
-
         CurrentFolder = folder;
         BackCommand.RaiseCanExecuteChanged();
         StatusMessage = $"Opened {folder.Name}";
@@ -122,14 +247,54 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     private void ActivateItem(object? parameter)
     {
-        switch (parameter)
+        if (IsEditMode && parameter is DesktopItemViewModel editableItem)
         {
-            case FolderViewModel folder:
-                OpenFolder(folder);
-                break;
-            case DesktopItemViewModel shortcut:
-                StatusMessage = $"Prototype launch: {shortcut.Name}";
-                break;
+            EditItem(editableItem);
+            return;
+        }
+        if (parameter is FolderViewModel folder)
+        {
+            OpenFolder(folder);
+            return;
+        }
+        if (parameter is DesktopItemViewModel shortcut)
+        {
+            StatusMessage = _shortcutLauncher.Launch(shortcut).Message;
+        }
+    }
+
+    private void EditItem(DesktopItemViewModel item)
+    {
+        var dialog = new LibraryItemEditingDialog(item)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            StatusMessage = "Editing canceled";
+            return;
+        }
+        if (dialog.RemoveRequested)
+        {
+            TryRemoveItem(
+                item,
+                message => MessageBox.Show(
+                    System.Windows.Application.Current?.MainWindow,
+                    message,
+                    "Confirm library removal",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.No) == MessageBoxResult.Yes);
+            return;
+        }
+        if (item is FolderViewModel)
+        {
+            TryRenameItem(item, dialog.ItemName);
+            return;
+        }
+        if (dialog.Shortcut is not null)
+        {
+            TryEditShortcut(item, dialog.Shortcut);
         }
     }
 
@@ -139,13 +304,11 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             return;
         }
-
         var index = Breadcrumbs.IndexOf(folder);
         if (index < 0)
         {
             return;
         }
-
         TrimBreadcrumbsAfter(index);
         CurrentFolder = folder;
         BackCommand.RaiseCanExecuteChanged();
@@ -158,7 +321,6 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             return;
         }
-
         Breadcrumbs.RemoveAt(Breadcrumbs.Count - 1);
         CurrentFolder = Breadcrumbs[^1];
         BackCommand.RaiseCanExecuteChanged();
@@ -179,26 +341,27 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             return;
         }
-
         CurrentFolder.LayoutMode = mode;
         StatusMessage = mode == FolderLayoutMode.Grid ? "Grid layout" : "Free-form layout";
     }
 
-    private void AddFolder()
+    private void AddFolder(FolderViewModel parent)
     {
-        if (CurrentFolder is null)
-        {
-            return;
-        }
-
-        var index = CurrentFolder.Children.Count;
+        var index = parent.Children.Count;
         var folder = new FolderViewModel(
+            Guid.NewGuid(),
             $"New folder {_folderSequence++}",
             "▦",
             FolderPalette.At(index + 1),
             x: 28 + (index % 4) * 126,
             y: 30 + (index / 4) * 122);
-        CurrentFolder.Children.Add(folder);
+        _foldersById.Add(folder.Id, folder);
+        SubscribeFolder(folder);
+        parent.Children.Add(folder);
+        if (parent.Id == _rootFolderId)
+        {
+            DesktopFolders.Add(folder);
+        }
         StatusMessage = $"Added {folder.Name}";
     }
 
@@ -208,22 +371,130 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             return;
         }
-
+        var definition = _shortcutCreationService.CreateShortcut();
+        if (definition is null)
+        {
+            StatusMessage = "Shortcut creation canceled";
+            return;
+        }
         var index = CurrentFolder.Children.Count;
-        var shortcut = Shortcut(
-            $"New shortcut {_shortcutSequence++}",
+        var item = new DesktopItemViewModel(
+            definition.Id,
+            definition.Name,
+            DesktopItemKind.Shortcut,
             "↗",
-            index % 2 == 0 ? "#4CC2FF" : "#FFB86B",
+            BrushFrom(definition.Style.LabelColor),
             28 + (index % 4) * 126,
-            30 + (index / 4) * 122);
-        CurrentFolder.Children.Add(shortcut);
-        StatusMessage = $"Added {shortcut.Name}";
+            30 + (index / 4) * 122,
+            definition.TargetKind,
+            definition.Target,
+            definition.Arguments,
+            definition.WorkingDirectory,
+            definition.Style.IconPath,
+            definition.Style.LabelColor);
+        CurrentFolder.Children.Add(item);
+        _shortcutsById[definition.Id] = definition;
+        StatusMessage = $"Added {item.Name}";
     }
 
     private void CycleTheme()
     {
         CurrentFolder?.CyclePalette();
         StatusMessage = "Folder style changed";
+    }
+
+    private void SubscribeFolder(FolderViewModel folder)
+    {
+        folder.PropertyChanged += ItemPropertyChanged;
+        folder.Children.CollectionChanged += ChildrenChanged;
+        foreach (var child in folder.Children)
+        {
+            child.PropertyChanged += ItemPropertyChanged;
+        }
+    }
+
+    private void UnsubscribeFolder(FolderViewModel folder)
+    {
+        folder.PropertyChanged -= ItemPropertyChanged;
+        folder.Children.CollectionChanged -= ChildrenChanged;
+        foreach (var child in folder.Children)
+        {
+            child.PropertyChanged -= ItemPropertyChanged;
+        }
+    }
+
+    private void ChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems is not null)
+        {
+            foreach (DesktopItemViewModel item in e.NewItems)
+            {
+                item.PropertyChanged += ItemPropertyChanged;
+            }
+        }
+        if (e.OldItems is not null)
+        {
+            foreach (DesktopItemViewModel item in e.OldItems)
+            {
+                item.PropertyChanged -= ItemPropertyChanged;
+            }
+        }
+        LibraryChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ItemPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+        LibraryChanged?.Invoke(this, EventArgs.Empty);
+
+    private void RemoveFolderTree(FolderViewModel folder)
+    {
+        var foldersToRemove = EnumerateFolderTree(folder).ToList();
+        var folderIds = foldersToRemove.Select(item => item.Id).ToHashSet();
+
+        foreach (var removedFolder in foldersToRemove)
+        {
+            UnsubscribeFolder(removedFolder);
+            _foldersById.Remove(removedFolder.Id);
+        }
+
+        if (CurrentFolder is not null && folderIds.Contains(CurrentFolder.Id))
+        {
+            Breadcrumbs.Clear();
+            CurrentFolder = null;
+            BackCommand.RaiseCanExecuteChanged();
+        }
+
+        RemovePlacements(folder.Id, DesktopItemKind.Folder);
+        foreach (var removedFolder in foldersToRemove)
+        {
+            DesktopFolders.Remove(removedFolder);
+        }
+    }
+
+    private void RemovePlacements(Guid itemId, DesktopItemKind kind)
+    {
+        foreach (var parent in _foldersById.Values)
+        {
+            for (var index = parent.Children.Count - 1; index >= 0; index--)
+            {
+                var child = parent.Children[index];
+                if (child.Id == itemId && child.Kind == kind)
+                {
+                    parent.Children.RemoveAt(index);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<FolderViewModel> EnumerateFolderTree(FolderViewModel folder)
+    {
+        yield return folder;
+        foreach (var child in folder.Children.OfType<FolderViewModel>())
+        {
+            foreach (var descendant in EnumerateFolderTree(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     private void TrimBreadcrumbsAfter(int index)
@@ -234,47 +505,71 @@ public sealed class MainWindowViewModel : ViewModelBase
         }
     }
 
-    private void SeedSamples()
-    {
-        var work = new FolderViewModel("Work", "W", FolderPalette.At(0));
-        var references = new FolderViewModel("References", "R", FolderPalette.At(1));
-        references.Children.Add(Shortcut("API notes", "≡", "#57D2BA", 32, 42));
-        references.Children.Add(Shortcut("Design brief", "◆", "#85A7FF", 180, 112));
-        work.Children.Add(Shortcut("Visual Studio", "⌁", "#8B7CFF", 34, 36));
-        work.Children.Add(Shortcut("Terminal", ">_", "#55DDAA", 182, 52));
-        work.Children.Add(references);
-        work.Children.Add(Shortcut("Daily board", "✓", "#FFB86B", 112, 196));
-
-        var create = new FolderViewModel("Create", "✦", FolderPalette.At(2), FolderLayoutMode.Freeform);
-        var inspiration = new FolderViewModel("Inspiration", "◇", FolderPalette.At(3), x: 328, y: 60);
-        inspiration.Children.Add(Shortcut("Moodboard", "◫", "#FFB86B"));
-        create.Children.Add(Shortcut("Figma", "F", "#FF7896", 38, 42));
-        create.Children.Add(Shortcut("Photos", "◉", "#A78BFA", 188, 146));
-        create.Children.Add(inspiration);
-        create.Children.Add(Shortcut("Music", "♫", "#58D6C7", 72, 256));
-
-        var play = new FolderViewModel("Play", "▶", FolderPalette.At(3));
-        play.Children.Add(Shortcut("Steam", "S", "#75A7FF"));
-        play.Children.Add(Shortcut("Game Pass", "X", "#65D88B"));
-        play.Children.Add(Shortcut("Screenshots", "▣", "#FFB86B"));
-
-        DesktopFolders.Add(work);
-        DesktopFolders.Add(create);
-        DesktopFolders.Add(play);
-    }
-
-    private static DesktopItemViewModel Shortcut(
-        string name,
-        string glyph,
-        string color,
-        double x = 20,
-        double y = 20) =>
-        new(name, DesktopItemKind.Shortcut, glyph, BrushFrom(color), x, y);
-
     private static Brush BrushFrom(string color)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        brush.Freeze();
-        return brush;
+        try
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            brush.Freeze();
+            return brush;
+        }
+        catch (FormatException)
+        {
+            return Brushes.DeepSkyBlue;
+        }
+    }
+
+    private void ApplyShortcutDefinition(ShortcutDefinition definition)
+    {
+        _shortcutsById[definition.Id] = definition;
+        foreach (var placement in _foldersById.Values
+                     .SelectMany(folder => folder.Children)
+                     .Where(item => item.Kind == DesktopItemKind.Shortcut && item.Id == definition.Id)
+                     .Distinct())
+        {
+            placement.ApplyShortcutDefinition(definition);
+        }
+    }
+
+    private ShortcutDefinition DefinitionFrom(DesktopItemViewModel item)
+    {
+        if (_shortcutsById.TryGetValue(item.Id, out var preserved))
+        {
+            return preserved with
+            {
+                Name = item.Name,
+                TargetKind = item.TargetKind,
+                Target = item.Target ?? string.Empty,
+                Arguments = item.Arguments,
+                WorkingDirectory = item.WorkingDirectory
+            };
+        }
+
+        return new()
+        {
+            Id = item.Id,
+            Name = item.Name,
+            TargetKind = item.TargetKind,
+            Target = item.Target ?? string.Empty,
+            Arguments = item.Arguments,
+            WorkingDirectory = item.WorkingDirectory,
+            Style = new() { IconPath = item.IconPath, LabelColor = item.LabelColor }
+        };
+    }
+
+    private bool TryNormalizeName(string? name, out string normalizedName)
+    {
+        normalizedName = name?.Trim() ?? string.Empty;
+        if (normalizedName.Length == 0)
+        {
+            StatusMessage = "Enter a name.";
+            return false;
+        }
+        if (normalizedName.Length > LibraryLimits.MaxNameLength)
+        {
+            StatusMessage = $"Names must be {LibraryLimits.MaxNameLength} characters or fewer.";
+            return false;
+        }
+        return true;
     }
 }

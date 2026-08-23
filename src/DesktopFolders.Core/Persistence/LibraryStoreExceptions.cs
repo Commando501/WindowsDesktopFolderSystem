@@ -2,6 +2,14 @@ using DesktopFolders.Core.Domain;
 
 namespace DesktopFolders.Core.Persistence;
 
+public sealed class LibraryDocumentTooLargeException : IOException
+{
+    public LibraryDocumentTooLargeException()
+        : base($"The library document exceeds the {LibraryLimits.MaxJsonBytes}-byte limit.")
+    {
+    }
+}
+
 public sealed class UnsupportedLibrarySchemaException : Exception
 {
     public UnsupportedLibrarySchemaException(int actualVersion)
@@ -28,10 +36,12 @@ public sealed class LibraryLoadException : IOException
 {
     public LibraryLoadException(string primaryPath, Exception primaryFailure, Exception backupFailure)
         : base(
-            $"Could not load library '{primaryPath}' or its backup. "
-            + $"Primary: {primaryFailure.Message} Backup: {backupFailure.Message}",
+            "Could not load the library or its backup. "
+            + $"Primary failure: {primaryFailure.GetType().Name}. "
+            + $"Backup failure: {backupFailure.GetType().Name}.",
             primaryFailure)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(primaryPath);
         PrimaryFailure = primaryFailure;
         BackupFailure = backupFailure;
     }

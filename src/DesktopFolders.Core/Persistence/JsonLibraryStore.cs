@@ -20,6 +20,13 @@ public sealed record LibraryLoadResult(DesktopLibrary Library, LibraryLoadSource
 public sealed class JsonLibraryStore
 {
     private static readonly JsonSerializerOptions SerializerOptions = CreateSerializerOptions();
+    private readonly string _managedAssetRoot;
+
+    public JsonLibraryStore(string managedAssetRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(managedAssetRoot);
+        _managedAssetRoot = Path.GetFullPath(managedAssetRoot);
+    }
 
     public static string GetBackupPath(string primaryPath) => primaryPath + ".bak";
 
@@ -101,7 +108,7 @@ public sealed class JsonLibraryStore
         }
     }
 
-    private static async Task WriteDocumentAsync(
+    private async Task WriteDocumentAsync(
         string path,
         DesktopLibrary library,
         CancellationToken cancellationToken)
@@ -113,13 +120,14 @@ public sealed class JsonLibraryStore
             FileShare.None,
             bufferSize: 16 * 1024,
             FileOptions.Asynchronous | FileOptions.WriteThrough);
-        await JsonSerializer.SerializeAsync(stream, library, SerializerOptions, cancellationToken)
+        await using var limitedStream = new ByteLimitedWriteStream(stream, LibraryLimits.MaxJsonBytes);
+        await JsonSerializer.SerializeAsync(limitedStream, library, SerializerOptions, cancellationToken)
             .ConfigureAwait(false);
-        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await limitedStream.FlushAsync(cancellationToken).ConfigureAwait(false);
         stream.Flush(flushToDisk: true);
     }
 
-    private static async Task<DesktopLibrary> ReadDocumentAsync(
+    private async Task<DesktopLibrary> ReadDocumentAsync(
         string path,
         CancellationToken cancellationToken)
     {
@@ -130,6 +138,10 @@ public sealed class JsonLibraryStore
             FileShare.Read,
             bufferSize: 16 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length > LibraryLimits.MaxJsonBytes)
+        {
+            throw new LibraryDocumentTooLargeException();
+        }
 
         using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
@@ -150,7 +162,7 @@ public sealed class JsonLibraryStore
         return library;
     }
 
-    private static async Task<bool> IsValidLibraryFileAsync(
+    private async Task<bool> IsValidLibraryFileAsync(
         string path,
         CancellationToken cancellationToken)
     {
@@ -222,9 +234,9 @@ public sealed class JsonLibraryStore
         }
     }
 
-    private static void EnsureValid(DesktopLibrary library)
+    private void EnsureValid(DesktopLibrary library)
     {
-        var validation = LibraryValidator.Validate(library);
+        var validation = LibraryValidator.Validate(library, _managedAssetRoot);
         if (!validation.IsValid)
         {
             throw new InvalidLibraryException(validation.Issues);
@@ -268,5 +280,62 @@ public sealed class JsonLibraryStore
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         return options;
+    }
+
+    private sealed class ByteLimitedWriteStream(Stream inner, long byteLimit) : Stream
+    {
+        private long _bytesWritten;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _bytesWritten;
+        public override long Position
+        {
+            get => _bytesWritten;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) =>
+            inner.FlushAsync(cancellationToken);
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            EnsureCapacity(count);
+            inner.Write(buffer, offset, count);
+            _bytesWritten += count;
+        }
+
+        public override async ValueTask WriteAsync(
+            ReadOnlyMemory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            EnsureCapacity(buffer.Length);
+            await inner.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+            _bytesWritten += buffer.Length;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Flush();
+            }
+            base.Dispose(disposing);
+        }
+
+        private void EnsureCapacity(int additionalBytes)
+        {
+            if (additionalBytes < 0 || _bytesWritten > byteLimit - additionalBytes)
+            {
+                throw new LibraryDocumentTooLargeException();
+            }
+        }
     }
 }

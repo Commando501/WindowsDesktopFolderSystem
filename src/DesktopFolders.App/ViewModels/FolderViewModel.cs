@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Windows.Media;
+using DesktopFolders.Core.Domain;
 
 namespace DesktopFolders.App.ViewModels;
 
@@ -20,13 +21,19 @@ public sealed class FolderViewModel : DesktopItemViewModel
     private int _paletteIndex;
 
     public FolderViewModel(
+        Guid id,
         string name,
         string glyph,
         FolderPalette palette,
         FolderLayoutMode layoutMode = FolderLayoutMode.Grid,
         double x = 20,
-        double y = 20)
-        : base(name, DesktopItemKind.Folder, glyph, palette.TileBrush, x, y)
+        double y = 20,
+        int layoutColumns = 4,
+        double iconSize = 64,
+        string? closedIconAssetPath = null,
+        string? backgroundImageAssetPath = null,
+        double backgroundOpacity = 1)
+        : base(id, name, DesktopItemKind.Folder, glyph, palette.TileBrush, x, y)
     {
         _tileBrush = palette.TileBrush;
         _secondaryBrush = palette.SecondaryBrush;
@@ -34,6 +41,11 @@ public sealed class FolderViewModel : DesktopItemViewModel
         _panelBrush = palette.PanelBrush;
         BackdropGlyph = palette.BackdropGlyph;
         _layoutMode = layoutMode;
+        LayoutColumns = layoutColumns;
+        IconSize = iconSize;
+        ClosedIconAssetPath = closedIconAssetPath;
+        BackgroundImageAssetPath = backgroundImageAssetPath;
+        BackgroundOpacity = backgroundOpacity;
         Children.CollectionChanged += ChildrenChanged;
     }
 
@@ -66,6 +78,16 @@ public sealed class FolderViewModel : DesktopItemViewModel
     }
 
     public string BackdropGlyph { get; private set; }
+
+    public int LayoutColumns { get; }
+
+    public double IconSize { get; }
+
+    public string? ClosedIconAssetPath { get; }
+
+    public string? BackgroundImageAssetPath { get; }
+
+    public double BackgroundOpacity { get; }
 
     public FolderLayoutMode LayoutMode
     {
@@ -115,6 +137,27 @@ public sealed record FolderPalette(
     ];
 
     public static FolderPalette At(int index) => Presets[Math.Abs(index) % Presets.Count];
+
+    public static FolderPalette FromStyle(FolderVisualStyle style, int fallbackIndex)
+    {
+        try
+        {
+            return Create(
+                style.BackgroundColor,
+                style.BackgroundColor,
+                style.LabelColor,
+                style.BackgroundColor,
+                "F");
+        }
+        catch (FormatException)
+        {
+            return At(fallbackIndex);
+        }
+    }
+
+    public static string ToColorString(Brush brush, string fallback) => brush is SolidColorBrush solid
+        ? $"#{solid.Color.A:X2}{solid.Color.R:X2}{solid.Color.G:X2}{solid.Color.B:X2}"
+        : fallback;
 
     private static FolderPalette Create(string tile, string secondary, string title, string panel, string glyph) =>
         new(

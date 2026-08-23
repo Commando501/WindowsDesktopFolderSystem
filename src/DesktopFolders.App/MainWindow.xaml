@@ -232,7 +232,7 @@
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="Desktop Folders" FontSize="14" FontWeight="SemiBold" />
-                        <TextBlock Text="LOCAL COMPANION · PROTOTYPE" Foreground="#777C91" FontSize="9" FontWeight="SemiBold" />
+                        <TextBlock Text="LOCAL COMPANION · SHORTCUTS ONLY" Foreground="#777C91" FontSize="9" FontWeight="SemiBold" />
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -274,6 +274,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <TextBlock Text="YOUR DESKTOP" Foreground="#767B90" FontSize="10" FontWeight="Bold" />
@@ -338,7 +339,13 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Grid.Row="3" Margin="0,14,0,0" Padding="11" CornerRadius="12" Background="#0DFFFFFF">
+                        <Button Grid.Row="3"
+                                Margin="0,14,0,0"
+                                Style="{StaticResource PillButtonStyle}"
+                                Command="{Binding AddTopLevelFolderCommand}"
+                                Content="+ Top-level folder"
+                                AutomationProperties.Name="Create top-level folder" />
+                        <Border Grid.Row="4" Margin="0,10,0,0" Padding="11" CornerRadius="12" Background="#0DFFFFFF">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="○" Foreground="#61DDB0" FontSize="15" VerticalAlignment="Center" />
                                 <StackPanel Margin="8,0,0,0">
@@ -562,13 +569,15 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Prototype data · no files are moved or launched"
+                <TextBlock Text="Local library · shortcut targets are never moved or deleted"
                            Foreground="#565B6E"
                            FontSize="9"
                            VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                            AutomationProperties.Name="Update status">
                     <Ellipse Width="6" Height="6" Fill="#57D4A7" />
-                    <TextBlock Margin="6,0,0,0" Text="IDLE" Foreground="#656B7F" FontSize="9" FontWeight="Bold" />
+                    <TextBlock Margin="6,0,0,0" Text="{Binding UpdateStatusMessage}"
+                               Foreground="#656B7F" FontSize="9" FontWeight="Bold" />
                 </StackPanel>
             </Grid>
         </Grid>
