@@ -39,7 +39,7 @@ always preserves user data.
 
 ## Publishing a release
 
-Push an annotated or lightweight tag whose name is a valid SemVer prefixed by
+Push an annotated tag whose name is a valid SemVer prefixed by
 `v`, for example `v0.1.0`. The release workflow builds and tests the tagged
 commit, produces the self-contained application and installer, generates a
 SHA-256 checksum and release manifest, stages exactly those three assets, and
@@ -77,23 +77,9 @@ directory contains anything other than the non-empty root
 Unsigned builds are the current default. Do not commit a certificate, private
 key, PFX, password, token, or encoded secret.
 
-When production signing is provisioned:
-
-1. Install the signing certificate and its private key in the release runner's
-   certificate store, or insert a trusted managed-signing action immediately
-   before each existing `Invoke-CodeSigning.ps1` step.
-2. Add repository variable `RELEASE_SIGNING_REQUIRED` with value `true`.
-3. Add `WINDOWS_SIGNING_TIMESTAMP_URL` as a repository variable containing an
-   HTTPS timestamp URL.
-4. Add `WINDOWS_SIGNING_CERT_THUMBPRINT` as an encrypted Actions secret. (A
-   thumbprint is not a private key, but treating release configuration as a
-   secret reduces unnecessary disclosure.)
-
-Once signing is required, the workflow stops if the signing tool, certificate,
-timestamp URL, or a valid post-signing signature is missing. It signs and
-verifies the application binaries before packaging and the installer afterward.
-The manifest is generated last, so its hash and signing metadata describe the
-exact released installer.
+Certificate, PFX, managed-signing, and signing-provider integration are outside
+this unsigned release sequence. The existing fail-closed signing hooks remain
+available for a separately approved future release policy.
 
 `RELEASE_SIGNING_REQUIRED` must be explicitly set to `true` or `false`; any
 other value, including an unset variable, stops the release. This project uses

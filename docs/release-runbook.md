@@ -7,8 +7,8 @@ RC-to-GA sequence. It assumes a clean checkout of the qualified source on
 ## Release policy and asset contract
 
 - Set the repository variable `RELEASE_SIGNING_REQUIRED=false`. The release
-  workflow must fail if the setting is absent or is anything other than the
-  literal `true` or `false`.
+  workflow must fail if the setting is absent or is not an explicit boolean
+  value (`true` or `false`).
 - Unsigned installers are expected to show an “Unknown Publisher” warning.
   Verify the installer SHA-256 before accepting that warning or launching the
   installer. Compare the downloaded file with both the `.sha256` asset and the
