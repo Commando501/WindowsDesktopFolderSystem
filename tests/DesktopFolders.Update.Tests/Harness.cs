@@ -22,7 +22,7 @@ internal static class Harness
             ("acceptance rejects stale pending installers", StalePendingAcceptance),
             ("missing pending installer is untrusted", MissingPendingInstaller),
             ("changed pending installer is untrusted", ChangedPendingInstaller),
-            ("hash size and byte-limit rejection", BadDownload),
+            ("hash size and byte-limit rejection", BadDownload), ("installer read faults are normalized and cleaned", InstallerReadFaults),
             ("downgrade replay state", Replay), ("response body timeout", BodyTimeout),
             ("JSON state round-trip is strict and monotonic", StatePersistence), ("downloads require the DesktopFolders LocalAppData root", LocalAppDataRoot),
             ("CreateNew and safe cleanup", Cleanup)
@@ -272,6 +272,22 @@ internal static class Harness
         await Temp(async root => { var candidate = (await limited.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!; await ThrowsAsync<UpdateSecurityException>(() => limited.DownloadAndVerifyAsync(candidate, root)); Assert(handler.Count == 2, "Oversize download requested."); });
     }
 
+    private static async Task InstallerReadFaults()
+    {
+        var bytes = Bytes("installer");
+        var check = CheckHandler(24, "2.0.0", bytes);
+        var handler = new Handler((request, cancellationToken) => request.RequestUri!.AbsolutePath.EndsWith("installer.exe", StringComparison.Ordinal)
+            ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new IOExceptionStream()) })
+            : check.SendTest(request, cancellationToken));
+        using var client = Client(Config(), handler);
+        await Temp(async root =>
+        {
+            var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
+            await ThrowsAsync<UpdateNetworkException>(() => client.DownloadAndVerifyAsync(candidate, root));
+            Assert(!Directory.EnumerateFiles(root).Any(), "I/O failed installer partial remained.");
+        });
+    }
+
     private static Task Replay()
     {
         var state = new UpdateAcceptanceState(SemanticVersion.Parse("2.0.0"), 100);
@@ -367,5 +383,12 @@ internal static class Harness
         public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => ValueTask.FromException<int>(new HttpRequestException("connection dropped"));
         public override int Read(byte[] buffer, int offset, int count) => throw new HttpRequestException("connection dropped"); public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException(); public override void SetLength(long value) => throw new NotSupportedException(); public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException(); public override void Flush() { }
+    }
+
+    private sealed class IOExceptionStream : Stream
+    {
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => ValueTask.FromException<int>(new IOException("connection dropped"));
+        public override int Read(byte[] buffer, int offset, int count) => throw new IOException("connection dropped"); public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException(); public override void SetLength(long value) => throw new NotSupportedException(); public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException(); public override void Flush() { }
     }
 }

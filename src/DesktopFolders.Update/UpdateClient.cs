@@ -70,7 +70,7 @@ public sealed class UpdateClient : IDisposable
             if (response.Content.Headers.ContentLength is long length && (length != candidate.Manifest.SizeBytes || length > _options.MaxDownloadBytes)) throw new UpdateSecurityException("Installer Content-Length is invalid.");
             await using var input = await response.Content.ReadAsStreamAsync(transferTimeout.Token); using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024); long total = 0;
-            try { while (true) { var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), transferTimeout.Token); if (read == 0) break; total += read; if (total > _options.MaxDownloadBytes || total > candidate.Manifest.SizeBytes) throw new UpdateSecurityException("Installer exceeds its allowed size."); hash.AppendData(buffer, 0, read); await output.WriteAsync(buffer.AsMemory(0, read), transferTimeout.Token); } }
+            try { while (true) { int read; try { read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), transferTimeout.Token); } catch (IOException exception) { throw new UpdateNetworkException("Installer download failed.", exception); } if (read == 0) break; total += read; if (total > _options.MaxDownloadBytes || total > candidate.Manifest.SizeBytes) throw new UpdateSecurityException("Installer exceeds its allowed size."); hash.AppendData(buffer, 0, read); await output.WriteAsync(buffer.AsMemory(0, read), transferTimeout.Token); } }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
             await output.FlushAsync(transferTimeout.Token);
             if (total != candidate.Manifest.SizeBytes) throw new UpdateSecurityException("Installer size does not match the manifest.");
