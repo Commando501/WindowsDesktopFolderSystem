@@ -73,6 +73,25 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-PublishContents.ps1 -PublishDirectory ./artifacts/publish/win-x64
 
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $innoPath = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $innoPath -PathType Leaf)) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+          if (-not (Test-Path -LiteralPath $innoPath -PathType Leaf)) {
+            throw 'ISCC.exe is unavailable after package installation.'
+          }
+          "INNO_COMPILER_PATH=$innoPath" >> $env:GITHUB_ENV
+
+      - name: Compile prerelease installer
+        shell: pwsh
+        run: |
+          $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          ./scripts/Package-Installer.ps1 -Version $version -InnoCompilerPath $env:INNO_COMPILER_PATH
+
       - name: Smoke-test release manifest
         shell: pwsh
         run: |
