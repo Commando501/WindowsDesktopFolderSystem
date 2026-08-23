@@ -95,17 +95,25 @@ verifies the application binaries before packaging and the installer afterward.
 The manifest is generated last, so its hash and signing metadata describe the
 exact released installer.
 
-`RELEASE_SIGNING_REQUIRED` may be unset, `false`, or `true`; any other
-value stops the release. Never add signing material to the checkout or release
-staging directory.
+`RELEASE_SIGNING_REQUIRED` must be explicitly set to `true` or `false`; any
+other value, including an unset variable, stops the release. This project uses
+`RELEASE_SIGNING_REQUIRED=false` for its current releases. Unsigned Windows
+installers are expected to show an “Unknown Publisher” warning; accept that
+warning only after independently verifying the installer’s SHA-256 value
+against its `.sha256` asset and the release manifest. Never add signing
+material to the checkout or release staging directory.
 
 ## Public repository safety checklist
 
 - Enable secret scanning and push protection.
 - Enable private vulnerability reporting and direct reports to the security
   policy rather than public issues.
-- Protect `main` and `v*` tags with rulesets; require CI and reviewed changes.
-- Require Code Owner review for the configured `@Commando501` ownership rules.
+- Protect `main` and `v*` tags with rulesets; require pull requests and passing
+  CI before merging. This is a solo-maintainer repository: the maintainer may
+  review and merge their own pull request after the required CI checks pass;
+  do not require an independent Code Owner approval that cannot be provided.
+- Keep the configured `@Commando501` CODEOWNERS entries as ownership metadata,
+  without treating them as an additional independent approval gate.
 - Keep Actions permissions read-only by default. Only the tag release job has
   `contents: write`.
 - Enable immutable releases and disallow tag updates/deletion in the release
