@@ -99,6 +99,32 @@ internal static class LibraryEditingTests
         return Task.CompletedTask;
     }
 
+    public static Task RejectsOversizedShortcutFieldsWithoutChangingSnapshot()
+    {
+        var viewModel = CreateViewModel();
+        var shortcut = viewModel.DesktopFolders.Single().Children.Single(item => item.Id == ShortcutId);
+        var original = viewModel.CreateSnapshot().Shortcuts.Single(item => item.Id == ShortcutId);
+        var oversizedReplacements = new[]
+        {
+            original with { Target = new string('t', LibraryLimits.MaxTargetLength + 1) },
+            original with { Arguments = new string('a', LibraryLimits.MaxArgumentsLength + 1) },
+            original with { WorkingDirectory = new string('w', LibraryLimits.MaxWorkingDirectoryLength + 1) }
+        };
+
+        foreach (var replacement in oversizedReplacements)
+        {
+            TestSupport.Assert(!viewModel.TryEditShortcut(shortcut, replacement), "An oversized shortcut field was accepted.");
+            var afterRejection = viewModel.CreateSnapshot().Shortcuts.Single(item => item.Id == ShortcutId);
+            TestSupport.Assert(
+                afterRejection.Target == original.Target
+                && afterRejection.Arguments == original.Arguments
+                && afterRejection.WorkingDirectory == original.WorkingDirectory,
+                "Rejecting an oversized shortcut field changed the live library snapshot.");
+        }
+
+        return Task.CompletedTask;
+    }
+
     public static Task RemovesLibraryStructureOnlyAfterConfirmation()
     {
         var viewModel = CreateViewModel();

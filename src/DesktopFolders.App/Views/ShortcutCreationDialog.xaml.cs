@@ -91,6 +91,11 @@ public partial class ShortcutCreationDialog : Window
             ErrorText.Text = "Choose a target and enter a name.";
             return;
         }
+        if (name.Length > LibraryLimits.MaxNameLength)
+        {
+            ErrorText.Text = $"Enter a name up to {LibraryLimits.MaxNameLength} characters.";
+            return;
+        }
         var arguments = NullIfWhiteSpace(ArgumentsBox.Text);
         var workingDirectory = NullIfWhiteSpace(WorkingDirectoryBox.Text);
         if (!ShortcutTargetPolicy.TryValidate(

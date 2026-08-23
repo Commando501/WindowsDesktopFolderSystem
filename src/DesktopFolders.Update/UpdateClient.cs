@@ -41,7 +41,7 @@ public sealed class UpdateClient : IDisposable
         ArgumentNullException.ThrowIfNull(installedVersion); if (!_configuration.IsConfigured) return new(UpdateCheckStatus.Unconfigured);
         var api = new Uri($"https://api.github.com/repos/{_configuration.Owner}/{_configuration.Repository}/releases");
         var json = await GetBoundedTextAsync(api, _options.MaxApiResponseBytes, cancellationToken);
-        foreach (var release in ParseReleases(json).OrderByDescending(value => value.Version))
+        foreach (var release in ParseReleases(json, _configuration).OrderByDescending(value => value.Version))
         {
             if (release.Draft || release.Prerelease && !includePrereleases || release.Version <= installedVersion) continue;
             var prior = await _stateStore.LoadAsync(cancellationToken); if (UpdateAcceptancePolicy.IsRejected(release.Version, release.Id, prior)) continue;
@@ -84,6 +84,7 @@ public sealed class UpdateClient : IDisposable
             };
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested) { if (File.Exists(path)) File.Delete(path); throw new UpdateNetworkException("Installer download timed out.", exception); }
+        catch (HttpRequestException exception) { if (File.Exists(path)) File.Delete(path); throw new UpdateNetworkException("Installer download failed.", exception); }
         catch { if (File.Exists(path)) File.Delete(path); throw; }
     }
 
@@ -126,6 +127,8 @@ public sealed class UpdateClient : IDisposable
             try { return new UTF8Encoding(false, true).GetString(memory.ToArray()); } catch (DecoderFallbackException exception) { throw new UpdateProtocolException("Response is not valid UTF-8.", exception); }
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested) { throw new UpdateNetworkException("Update response timed out.", exception); }
+        catch (HttpRequestException exception) { throw new UpdateNetworkException("Update response could not be read.", exception); }
+        catch (IOException exception) { throw new UpdateNetworkException("Update response could not be read.", exception); }
     }
 
     private async Task<HttpResponseMessage> SendAsync(Uri initialUri, HttpCompletionOption completion, CancellationToken cancellationToken)
@@ -134,23 +137,40 @@ public sealed class UpdateClient : IDisposable
         for (var redirect = 0; ; redirect++)
         {
             GitHubHostPolicy.EnsureAllowed(current); using var request = new HttpRequestMessage(HttpMethod.Get, current); using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); timeout.CancelAfter(_options.RequestTimeout);
-            HttpResponseMessage response; try { response = await _httpClient.SendAsync(request, completion, timeout.Token); } catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested) { throw new UpdateNetworkException("Update request timed out.", exception); }
+            HttpResponseMessage response; try { response = await _httpClient.SendAsync(request, completion, timeout.Token); } catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested) { throw new UpdateNetworkException("Update request timed out.", exception); } catch (HttpRequestException exception) { throw new UpdateNetworkException("Update request failed.", exception); }
             if ((int)response.StatusCode is >= 300 and <= 399) { var location = response.Headers.Location; response.Dispose(); if (location is null) throw new UpdateNetworkException("Redirect lacks a Location header."); if (redirect >= _options.MaxRedirects) throw new UpdateNetworkException("Update request exceeded its redirect limit."); current = location.IsAbsoluteUri ? location : new Uri(current, location); GitHubHostPolicy.EnsureAllowed(current); continue; }
             if (!response.IsSuccessStatusCode) { var status = response.StatusCode; response.Dispose(); throw new UpdateNetworkException($"Update request failed with HTTP {(int)status}."); }
             return response;
         }
     }
 
-    private static IReadOnlyList<Release> ParseReleases(string json)
+    private static IReadOnlyList<Release> ParseReleases(string json, UpdateRepositoryConfiguration configuration)
     {
         try
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 }); if (document.RootElement.ValueKind != JsonValueKind.Array) throw new JsonException(); var releases = new List<Release>();
-            foreach (var item in document.RootElement.EnumerateArray()) { if (item.ValueKind != JsonValueKind.Object || !Required(item, "id").TryGetInt64(out var id) || id <= 0) throw new JsonException(); var tag = String(item, "tag_name"); var versionText = tag.StartsWith('v') ? tag[1..] : tag; if (!SemanticVersion.TryParse(versionText, out var version)) throw new JsonException(); var url = Uri(String(item, "html_url")); GitHubHostPolicy.EnsureAllowed(url); var assets = Required(item, "assets"); if (assets.ValueKind != JsonValueKind.Array) throw new JsonException(); var parsed = new List<Asset>(); foreach (var asset in assets.EnumerateArray()) { var size = Required(asset, "size"); if (!size.TryGetInt64(out var bytes) || bytes < 0) throw new JsonException(); var assetUrl = Uri(String(asset, "browser_download_url")); GitHubHostPolicy.EnsureAllowed(assetUrl); parsed.Add(new(String(asset, "name"), bytes, assetUrl)); } releases.Add(new(id, version, url, Bool(item, "draft"), Bool(item, "prerelease"), parsed)); }
+            foreach (var item in document.RootElement.EnumerateArray()) { if (item.ValueKind != JsonValueKind.Object || !Required(item, "id").TryGetInt64(out var id) || id <= 0) throw new JsonException(); var tag = String(item, "tag_name"); var versionText = tag.StartsWith('v') ? tag[1..] : tag; if (!SemanticVersion.TryParse(versionText, out var version)) throw new JsonException(); var url = Uri(String(item, "html_url")); EnsureRepositoryUri(url, configuration, $"/{configuration.Owner}/{configuration.Repository}/releases/tag/{tag}", "release page"); var assets = Required(item, "assets"); if (assets.ValueKind != JsonValueKind.Array) throw new JsonException(); var parsed = new List<Asset>(); foreach (var asset in assets.EnumerateArray()) { var size = Required(asset, "size"); if (!size.TryGetInt64(out var bytes) || bytes < 0) throw new JsonException(); var name = String(asset, "name"); var assetUrl = Uri(String(asset, "browser_download_url")); EnsureRepositoryAssetUri(assetUrl, configuration, tag); parsed.Add(new(name, bytes, assetUrl)); } releases.Add(new(id, version, url, Bool(item, "draft"), Bool(item, "prerelease"), parsed)); }
             return releases;
         }
         catch (UpdateException) { throw; }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException) { throw new UpdateProtocolException("GitHub release response is malformed.", exception); }
+    }
+
+    private static void EnsureRepositoryUri(Uri uri, UpdateRepositoryConfiguration configuration, string path, string description)
+    {
+        GitHubHostPolicy.EnsureAllowed(uri);
+        var expected = new Uri($"https://github.com{path}");
+        if (System.Uri.Compare(uri, expected, UriComponents.HttpRequestUrl, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
+            throw new UpdateSecurityException($"GitHub {description} is not bound to the configured repository.");
+    }
+
+    private static void EnsureRepositoryAssetUri(Uri uri, UpdateRepositoryConfiguration configuration, string tag)
+    {
+        GitHubHostPolicy.EnsureAllowed(uri);
+        var expectedPrefix = new Uri($"https://github.com/{configuration.Owner}/{configuration.Repository}/releases/download/{tag}/").AbsolutePath;
+        if (!uri.IdnHost.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+            || !uri.AbsolutePath.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new UpdateSecurityException("GitHub release asset is not bound to the configured repository.");
     }
 
     private static Asset? FindUniqueAsset(IReadOnlyList<Asset> assets, string name)

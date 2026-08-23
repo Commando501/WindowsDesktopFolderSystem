@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $resolveVersionScript = Join-Path $repositoryRoot 'scripts\Resolve-ReleaseVersion.ps1'
+$resolveSigningModeScript = Join-Path $repositoryRoot 'scripts\Resolve-ReleaseSigningMode.ps1'
 $publishContentsScript = Join-Path $repositoryRoot 'scripts\Test-PublishContents.ps1'
 $manifestScript = Join-Path $repositoryRoot 'scripts\New-ReleaseManifest.ps1'
 $stageScript = Join-Path $repositoryRoot 'scripts\Stage-ReleaseAssets.ps1'
@@ -89,6 +90,14 @@ Invoke-Test 'invalid SemVer is rejected, including numeric prerelease leading ze
     foreach ($invalidTag in @('1.2.3', 'v01.2.3', 'v1.2.3-01', 'v1.2.3-rc.01')) {
         Assert-Throws { & $resolveVersionScript -Tag $invalidTag } 'v-prefixed SemVer|numeric prerelease identifiers'
     }
+}
+
+Invoke-Test 'release signing requires an explicit true or false repository setting' {
+    Assert-Equal 'Required' (& $resolveSigningModeScript -Setting 'true') 'True signing configuration did not require signing.'
+    Assert-Equal 'Disabled' (& $resolveSigningModeScript -Setting 'false') 'False signing configuration did not disable signing.'
+    Assert-Throws { & $resolveSigningModeScript } 'explicitly true or false'
+    Assert-Throws { & $resolveSigningModeScript -Setting '' } 'explicitly true or false'
+    Assert-Throws { & $resolveSigningModeScript -Setting 'yes' } 'explicitly true or false'
 }
 
 Invoke-Test 'publish contents accept only the non-empty root application executable' {

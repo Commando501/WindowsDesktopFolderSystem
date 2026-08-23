@@ -12,6 +12,7 @@ public sealed class LibrarySaveCoordinator : IAsyncDisposable
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private DesktopLibrary? _pending;
     private CancellationTokenSource? _delayCancellation;
+    private long _requestGeneration;
     private bool _disposed;
 
     public LibrarySaveCoordinator(JsonLibraryStore store, string libraryPath, TimeSpan? debounce = null)
@@ -28,6 +29,7 @@ public sealed class LibrarySaveCoordinator : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         CancellationTokenSource delayCancellation;
+        long generation;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -36,8 +38,9 @@ public sealed class LibrarySaveCoordinator : IAsyncDisposable
             _delayCancellation?.Dispose();
             _delayCancellation = new();
             delayCancellation = _delayCancellation;
+            generation = ++_requestGeneration;
         }
-        _ = SaveAfterDelayAsync(delayCancellation.Token);
+        _ = SaveAfterDelayAsync(generation, delayCancellation.Token);
     }
 
     public async Task FlushAsync(CancellationToken cancellationToken = default)
@@ -92,14 +95,21 @@ public sealed class LibrarySaveCoordinator : IAsyncDisposable
         _saveGate.Dispose();
     }
 
-    private async Task SaveAfterDelayAsync(CancellationToken cancellationToken)
+    private async Task SaveAfterDelayAsync(long generation, CancellationToken delayCancellationToken)
     {
         try
         {
-            await Task.Delay(_debounce, cancellationToken).ConfigureAwait(false);
-            await FlushAsync(cancellationToken).ConfigureAwait(false);
+            await Task.Delay(_debounce, delayCancellationToken).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (_disposed || delayCancellationToken.IsCancellationRequested || generation != _requestGeneration)
+                {
+                    return;
+                }
+            }
+            await FlushAsync(CancellationToken.None).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (delayCancellationToken.IsCancellationRequested)
         {
         }
         catch (Exception exception)

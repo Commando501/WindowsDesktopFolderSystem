@@ -42,6 +42,14 @@ jobs:
           "CHECKSUM_NAME=$($release.ChecksumName)" >> $env:GITHUB_ENV
           "RELEASE_STAGE=$($release.ReleaseStage)" >> $env:GITHUB_ENV
 
+      - name: Validate release signing configuration
+        shell: pwsh
+        env:
+          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
+        run: |
+          $mode = ./scripts/Resolve-ReleaseSigningMode.ps1 -Setting $env:RELEASE_SIGNING_REQUIRED
+          "RELEASE_SIGNING_MODE=$mode" >> $env:GITHUB_ENV
+
       - name: Restore
         shell: pwsh
         run: |
@@ -79,21 +87,15 @@ jobs:
       - name: Sign application binaries (fail-closed when required)
         shell: pwsh
         env:
-          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
           WINDOWS_SIGNING_CERT_THUMBPRINT: ${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}
           WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
         run: |
-          $signingSetting = $env:RELEASE_SIGNING_REQUIRED.Trim().ToLowerInvariant()
-          if ($signingSetting -notin @('', 'false', 'true')) {
-            throw 'RELEASE_SIGNING_REQUIRED must be unset, false, or true.'
-          }
-          $mode = if ($signingSetting -eq 'true') { 'Required' } else { 'Disabled' }
           $targets = Get-ChildItem ./artifacts/publish/win-x64 -Recurse -File |
             Where-Object { $_.Extension -in '.exe', '.dll' }
           if ($targets.Count -eq 0) { throw 'No application binaries were found to sign.' }
           ./scripts/Invoke-CodeSigning.ps1 `
             -Path $targets.FullName `
-            -Mode $mode `
+            -Mode $env:RELEASE_SIGNING_MODE `
             -CertificateThumbprint $env:WINDOWS_SIGNING_CERT_THUMBPRINT `
             -TimestampUrl $env:WINDOWS_SIGNING_TIMESTAMP_URL
 
@@ -117,37 +119,25 @@ jobs:
       - name: Sign installer (fail-closed when required)
         shell: pwsh
         env:
-          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
           WINDOWS_SIGNING_CERT_THUMBPRINT: ${{ secrets.WINDOWS_SIGNING_CERT_THUMBPRINT }}
           WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
         run: |
-          $signingSetting = $env:RELEASE_SIGNING_REQUIRED.Trim().ToLowerInvariant()
-          if ($signingSetting -notin @('', 'false', 'true')) {
-            throw 'RELEASE_SIGNING_REQUIRED must be unset, false, or true.'
-          }
-          $mode = if ($signingSetting -eq 'true') { 'Required' } else { 'Disabled' }
           ./scripts/Invoke-CodeSigning.ps1 `
             -Path "./artifacts/installer/$env:INSTALLER_NAME" `
-            -Mode $mode `
+            -Mode $env:RELEASE_SIGNING_MODE `
             -CertificateThumbprint $env:WINDOWS_SIGNING_CERT_THUMBPRINT `
             -TimestampUrl $env:WINDOWS_SIGNING_TIMESTAMP_URL
 
       - name: Generate updater manifest
         shell: pwsh
-        env:
-          RELEASE_SIGNING_REQUIRED: ${{ vars.RELEASE_SIGNING_REQUIRED }}
         run: |
-          $signingSetting = $env:RELEASE_SIGNING_REQUIRED.Trim().ToLowerInvariant()
-          if ($signingSetting -notin @('', 'false', 'true')) {
-            throw 'RELEASE_SIGNING_REQUIRED must be unset, false, or true.'
-          }
           $manifestParameters = @{
             Version = $env:RELEASE_VERSION
             InstallerPath = "./artifacts/installer/$env:INSTALLER_NAME"
             ReleaseUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$env:GITHUB_REF_NAME"
             OutputPath = './artifacts/installer/release-manifest.json'
           }
-          if ($signingSetting -eq 'true') {
+          if ($env:RELEASE_SIGNING_MODE -eq 'Required') {
             $manifestParameters.SigningRequired = $true
           }
           ./scripts/New-ReleaseManifest.ps1 @manifestParameters

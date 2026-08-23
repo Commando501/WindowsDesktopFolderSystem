@@ -15,7 +15,8 @@ internal static class Harness
             ("build default targets production repository", BuildDefault),
             ("unconfigured makes no request", Unconfigured), ("release filtering", Filtering),
             ("malformed and bounded response", BadResponse), ("duplicate release assets are rejected", DuplicateAssets),
-            ("redirect and timeout policy", NetworkPolicy),
+            ("redirect and timeout policy", NetworkPolicy), ("transport faults are normalized", TransportFaults),
+            ("release URLs are bound to the configured repository", RepositoryBinding),
             ("verified exact installer", GoodDownload), ("declined update is offered after restart", DeclineRestart),
             ("accepted installer records replay high-water mark", Acceptance),
             ("acceptance rejects stale pending installers", StalePendingAcceptance),
@@ -139,6 +140,35 @@ internal static class Harness
         var loop = new Handler(_ => Redirect("https://api.github.com/next")); using (var client = Client(Config(), loop, new() { MaxRedirects = 2 })) await ThrowsAsync<UpdateNetworkException>(() => client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))); Assert(loop.Count == 3, "Redirect limit failed.");
         var slow = new Handler(async (_, ct) => { await Task.Delay(10_000, ct); return Json("[]"); }); using var timeout = Client(Config(), slow, new() { RequestTimeout = TimeSpan.FromMilliseconds(30) });
         await ThrowsAsync<UpdateNetworkException>(() => timeout.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0")));
+    }
+
+    private static async Task TransportFaults()
+    {
+        using (var sending = Client(Config(), new Handler(_ => throw new HttpRequestException("offline"))))
+        {
+            await ThrowsAsync<UpdateNetworkException>(() => sending.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0")));
+        }
+
+        using var reading = Client(Config(), new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new ThrowingStream()) }));
+        await ThrowsAsync<UpdateNetworkException>(() => reading.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0")));
+    }
+
+    private static async Task RepositoryBinding()
+    {
+        var crossRepositoryPage = Release(70, "v2.0.0", false, false, 9)
+            .Replace("https://github.com/acme/desktop-folders/releases/tag/v2.0.0", "https://github.com/other/repository/releases/tag/v2.0.0", StringComparison.Ordinal);
+        using (var pageClient = Client(Config(), new Handler(_ => Json("[" + crossRepositoryPage + "]"))))
+        {
+            await ThrowsAsync<UpdateSecurityException>(() => pageClient.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0")));
+        }
+
+        var crossRepositoryAsset = Release(71, "v2.0.0", false, false, 9)
+            .Replace("https://github.com/acme/desktop-folders/releases/download/", "https://github.com/other/repository/releases/download/", StringComparison.Ordinal);
+        var assetHandler = new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("release-manifest.json", StringComparison.Ordinal)
+            ? Json(Manifest("2.0.0", "installer.exe", Hash(Bytes("installer")), 9))
+            : Json("[" + crossRepositoryAsset + "]"));
+        using var assetClient = Client(Config(), assetHandler);
+        await ThrowsAsync<UpdateSecurityException>(() => assetClient.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0")));
     }
 
     private static async Task GoodDownload()
@@ -330,5 +360,12 @@ internal static class Harness
         public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { await Task.Delay(200, ct); return 0; }
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException(); public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException(); public override void SetLength(long value) => throw new NotSupportedException(); public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException(); public override void Flush() { }
+    }
+
+    private sealed class ThrowingStream : Stream
+    {
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) => ValueTask.FromException<int>(new HttpRequestException("connection dropped"));
+        public override int Read(byte[] buffer, int offset, int count) => throw new HttpRequestException("connection dropped"); public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException(); public override void SetLength(long value) => throw new NotSupportedException(); public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException(); public override void Flush() { }
     }
 }

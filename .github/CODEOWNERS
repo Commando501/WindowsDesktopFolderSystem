@@ -8,6 +8,7 @@
 /scripts/Package-Installer.ps1 @Commando501
 /scripts/Publish-App.ps1 @Commando501
 /scripts/Resolve-ReleaseVersion.ps1 @Commando501
+/scripts/Resolve-ReleaseSigningMode.ps1 @Commando501
 /scripts/Stage-ReleaseAssets.ps1 @Commando501
 /scripts/Test-PublishContents.ps1 @Commando501
 /scripts/tests/ @Commando501

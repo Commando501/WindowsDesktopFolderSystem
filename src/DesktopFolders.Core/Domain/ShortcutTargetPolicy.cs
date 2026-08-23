@@ -52,6 +52,14 @@ public static class ShortcutTargetPolicy
             return false;
         }
 
+        if (target.Length > LibraryLimits.MaxTargetLength
+            || arguments?.Length > LibraryLimits.MaxArgumentsLength
+            || workingDirectory?.Length > LibraryLimits.MaxWorkingDirectoryLength)
+        {
+            error = "Shortcut target fields exceed the library persistence limits.";
+            return false;
+        }
+
         switch (kind)
         {
             case ShortcutTargetKind.Command:
