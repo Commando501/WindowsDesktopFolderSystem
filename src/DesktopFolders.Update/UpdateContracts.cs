@@ -2,7 +2,8 @@ namespace DesktopFolders.Update;
 
 public sealed record UpdateRepositoryConfiguration(string Owner, string Repository)
 {
-    public static UpdateRepositoryConfiguration BuildDefault { get; } = new("OWNER", "REPOSITORY");
+    public static UpdateRepositoryConfiguration BuildDefault { get; } =
+        new("Commando501", "WindowsDesktopFolderSystem");
     public bool IsConfigured => IsSegment(Owner) && IsSegment(Repository) &&
                                 !Owner.Equals("OWNER", StringComparison.OrdinalIgnoreCase) &&
                                 !Repository.Equals("REPOSITORY", StringComparison.OrdinalIgnoreCase);
@@ -22,7 +23,11 @@ public sealed class UpdateClientOptions
 public enum UpdateCheckStatus { Unconfigured, NoUpdate, UpdateAvailable }
 public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateCandidate? Candidate = null);
 public sealed record UpdateCandidate(long ReleaseId, SemanticVersion Version, Uri ReleasePage, Uri InstallerUri, ReleaseManifest Manifest);
-public sealed record VerifiedInstaller(string InstallerPath, long ReleaseId, SemanticVersion Version);
+public sealed record VerifiedInstaller(string InstallerPath, long ReleaseId, SemanticVersion Version)
+{
+    internal long VerifiedSizeBytes { get; init; }
+    internal string VerifiedSha256 { get; init; } = string.Empty;
+}
 public sealed record UpdateAcceptanceState(SemanticVersion HighestVersion, long HighestReleaseId);
 
 public interface IUpdateStateStore

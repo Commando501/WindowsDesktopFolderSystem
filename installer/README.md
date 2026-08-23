@@ -20,7 +20,7 @@ From the repository root:
 ./scripts/New-ReleaseManifest.ps1 `
   -Version 0.1.0 `
   -InstallerPath ./artifacts/installer/DesktopFolders-Setup-0.1.0.exe `
-  -ReleaseUrl https://github.com/OWNER/REPOSITORY/releases/tag/v0.1.0
+  -ReleaseUrl https://github.com/Commando501/WindowsDesktopFolderSystem/releases/tag/v0.1.0
 ```
 
 Generated output belongs under `artifacts/` and must not be committed. The root
@@ -47,16 +47,30 @@ creates the GitHub Release. It refuses to replace an existing release, which
 prevents an accidental asset overwrite. Enable GitHub's immutable releases
 setting as an additional repository-side control.
 
-The manifest records the updater behavior as `download-then-prompt`: a future
-in-app updater may download the verified installer in the background, but must
-ask the user before launching it. The updater must verify `sizeBytes` and
-`sha256` before displaying the install prompt.
+The implemented in-app updater uses the manifest's `download-then-prompt`
+behavior: it may download the verified installer in the background, but asks
+the user before launching it. The updater verifies `sizeBytes` and `sha256`
+before displaying the install prompt.
 
 Published assets are limited to:
 
 - `DesktopFolders-Setup-<version>.exe`
 - `DesktopFolders-Setup-<version>.exe.sha256`
 - `release-manifest.json`
+
+Run the package-free release checks before tagging:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File ./scripts/tests/ReleaseValidation.Tests.ps1
+```
+
+The checks exercise SemVer channel classification, exact single-file publish
+contents, release staging and checksum behavior, manifest tamper rejection, and
+required-signing failure. They do not install prerequisites or publish a
+release. `Package-Installer.ps1` also refuses to compile if the publish
+directory contains anything other than the non-empty root
+`DesktopFolders.exe`, matching the installer's recursive `[Files]` input.
 
 ## Code signing (deliberately fail-closed)
 
@@ -91,9 +105,7 @@ staging directory.
 - Enable private vulnerability reporting and direct reports to the security
   policy rather than public issues.
 - Protect `main` and `v*` tags with rulesets; require CI and reviewed changes.
-- Replace the deliberately invalid owner in `.github/CODEOWNERS` with a real
-  maintainer user or team, then require Code Owner review. Until that happens,
-  the file documents intended coverage but cannot enforce approval.
+- Require Code Owner review for the configured `@Commando501` ownership rules.
 - Keep Actions permissions read-only by default. Only the tag release job has
   `contents: write`.
 - Enable immutable releases and disallow tag updates/deletion in the release

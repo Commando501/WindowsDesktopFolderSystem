@@ -1,12 +1,13 @@
-# Replace @REPLACE_WITH_REAL_MAINTAINER before relying on these rules.
-# The placeholder is intentionally invalid as a GitHub username and grants no
-# protection. Repository administrators must substitute a real user or team,
-# enable "Require review from Code Owners", and protect v* tags.
+# Repository administrators must enable "Require review from Code Owners" and
+# protect v* tags before relying on these rules.
 
-/.github/workflows/ @REPLACE_WITH_REAL_MAINTAINER
-/installer/ @REPLACE_WITH_REAL_MAINTAINER
-/scripts/Invoke-CodeSigning.ps1 @REPLACE_WITH_REAL_MAINTAINER
-/scripts/New-ReleaseManifest.ps1 @REPLACE_WITH_REAL_MAINTAINER
-/scripts/Package-Installer.ps1 @REPLACE_WITH_REAL_MAINTAINER
-/scripts/Publish-App.ps1 @REPLACE_WITH_REAL_MAINTAINER
-/scripts/Stage-ReleaseAssets.ps1 @REPLACE_WITH_REAL_MAINTAINER
+/.github/workflows/ @Commando501
+/installer/ @Commando501
+/scripts/Invoke-CodeSigning.ps1 @Commando501
+/scripts/New-ReleaseManifest.ps1 @Commando501
+/scripts/Package-Installer.ps1 @Commando501
+/scripts/Publish-App.ps1 @Commando501
+/scripts/Resolve-ReleaseVersion.ps1 @Commando501
+/scripts/Stage-ReleaseAssets.ps1 @Commando501
+/scripts/Test-PublishContents.ps1 @Commando501
+/scripts/tests/ @Commando501

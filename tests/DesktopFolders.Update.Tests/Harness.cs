@@ -12,12 +12,18 @@ internal static class Harness
         var tests = new (string, Func<Task>)[]
         {
             ("SemVer precedence", Versions), ("strict manifest", Manifests), ("host allowlist", Hosts),
+            ("build default targets production repository", BuildDefault),
             ("unconfigured makes no request", Unconfigured), ("release filtering", Filtering),
             ("malformed and bounded response", BadResponse), ("duplicate release assets are rejected", DuplicateAssets),
             ("redirect and timeout policy", NetworkPolicy),
-            ("verified exact installer", GoodDownload), ("hash size and byte-limit rejection", BadDownload),
+            ("verified exact installer", GoodDownload), ("declined update is offered after restart", DeclineRestart),
+            ("accepted installer records replay high-water mark", Acceptance),
+            ("acceptance rejects stale pending installers", StalePendingAcceptance),
+            ("missing pending installer is untrusted", MissingPendingInstaller),
+            ("changed pending installer is untrusted", ChangedPendingInstaller),
+            ("hash size and byte-limit rejection", BadDownload),
             ("downgrade replay state", Replay), ("response body timeout", BodyTimeout),
-            ("JSON state round-trip is strict and monotonic", StatePersistence), ("downloads require a LocalAppData root", LocalAppDataRoot),
+            ("JSON state round-trip is strict and monotonic", StatePersistence), ("downloads require the DesktopFolders LocalAppData root", LocalAppDataRoot),
             ("CreateNew and safe cleanup", Cleanup)
         };
         var failed = 0;
@@ -36,6 +42,15 @@ internal static class Harness
         for (var i = 1; i < ordered.Length; i++) Assert(ordered[i - 1] < ordered[i], "SemVer ordering failed.");
         Assert(SemanticVersion.Parse("1.0.0+a") == SemanticVersion.Parse("1.0.0+b"), "Build metadata affected precedence.");
         Assert(!SemanticVersion.TryParse("1.01.0", out _), "Leading zero accepted.");
+        return Task.CompletedTask;
+    }
+
+    private static Task BuildDefault()
+    {
+        var configuration = UpdateRepositoryConfiguration.BuildDefault;
+        Assert(configuration.Owner == "Commando501", "Default update owner is not the production repository owner.");
+        Assert(configuration.Repository == "WindowsDesktopFolderSystem", "Default update repository is not the production repository.");
+        Assert(configuration.IsConfigured, "Default update repository configuration is not enabled.");
         return Task.CompletedTask;
     }
 
@@ -71,7 +86,7 @@ internal static class Harness
 
     private static async Task Unconfigured()
     {
-        var handler = new Handler(_ => throw new Exception("request")); using var client = Client(UpdateRepositoryConfiguration.BuildDefault, handler);
+        var handler = new Handler(_ => throw new Exception("request")); using var client = Client(new("OWNER", "REPOSITORY"), handler);
         var result = await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"));
         Assert(result.Status == UpdateCheckStatus.Unconfigured && handler.Count == 0, "Placeholder was not disabled.");
     }
@@ -129,7 +144,94 @@ internal static class Harness
     private static async Task GoodDownload()
     {
         var bytes = Bytes("trusted installer"); var store = new MemoryStore(); using var client = Client(Config(), FullHandler(21, "2.0.0", bytes, bytes), store: store);
-        await Temp(async root => { var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!; var result = await client.DownloadAndVerifyAsync(candidate, root); Assert((await File.ReadAllBytesAsync(result.InstallerPath)).SequenceEqual(bytes), "Bytes changed."); Assert(Path.GetDirectoryName(result.InstallerPath) == Path.GetFullPath(root), "Path escaped root."); Assert(store.State == new UpdateAcceptanceState(SemanticVersion.Parse("2.0.0"), 21), "State not persisted."); });
+        await Temp(async root => { var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!; var result = await client.DownloadAndVerifyAsync(candidate, root); Assert((await File.ReadAllBytesAsync(result.InstallerPath)).SequenceEqual(bytes), "Bytes changed."); Assert(Path.GetDirectoryName(result.InstallerPath) == Path.GetFullPath(root), "Path escaped root."); });
+    }
+
+    private static async Task DeclineRestart()
+    {
+        var bytes = Bytes("installer pending confirmation");
+        await Temp(async root =>
+        {
+            var statePath = Path.Combine(root, "state.json");
+            using (var firstClient = Client(Config(), FullHandler(60, "2.0.0", bytes, bytes), store: new JsonFileUpdateStateStore(statePath)))
+            {
+                var candidate = (await firstClient.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
+                await firstClient.DownloadAndVerifyAsync(candidate, root);
+            }
+
+            using var restartedClient = Client(Config(), CheckHandler(60, "2.0.0", bytes), store: new JsonFileUpdateStateStore(statePath));
+            var restartedCheck = await restartedClient.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"));
+            Assert(restartedCheck.Status == UpdateCheckStatus.UpdateAvailable, "Declined verified release was suppressed after restart.");
+        });
+    }
+
+    private static async Task Acceptance()
+    {
+        var bytes = Bytes("accepted installer");
+        var store = new MemoryStore();
+        using var client = Client(Config(), FullHandler(61, "2.0.0", bytes, bytes), store: store);
+        await Temp(async root =>
+        {
+            var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
+            var pending = await client.DownloadAndVerifyAsync(candidate, root);
+            await client.AcceptVerifiedInstallerAsync(pending);
+            Assert(store.State == new UpdateAcceptanceState(SemanticVersion.Parse("2.0.0"), 61), "Acceptance high-water mark was not persisted.");
+        });
+    }
+
+    private static async Task StalePendingAcceptance()
+    {
+        var cases = new[]
+        {
+            (PendingVersion: "2.0.0", PendingId: 71L, AcceptedVersion: "3.0.0", AcceptedId: 70L),
+            (PendingVersion: "4.0.0", PendingId: 70L, AcceptedVersion: "3.0.0", AcceptedId: 70L)
+        };
+
+        foreach (var value in cases)
+        {
+            var bytes = Bytes("stale pending " + value.PendingVersion);
+            var store = new MemoryStore();
+            using var client = Client(Config(), FullHandler(value.PendingId, value.PendingVersion, bytes, bytes), store: store);
+            await Temp(async root =>
+            {
+                var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
+                var pending = await client.DownloadAndVerifyAsync(candidate, root);
+                var accepted = new UpdateAcceptanceState(SemanticVersion.Parse(value.AcceptedVersion), value.AcceptedId);
+                await store.SaveAsync(accepted);
+                await ThrowsAsync<UpdateSecurityException>(() => client.AcceptVerifiedInstallerAsync(pending));
+                Assert(store.State == accepted, "Stale pending installer replaced the accepted high-water mark.");
+            });
+        }
+    }
+
+    private static async Task MissingPendingInstaller()
+    {
+        var bytes = Bytes("missing pending installer");
+        var store = new MemoryStore();
+        using var client = Client(Config(), FullHandler(62, "2.0.0", bytes, bytes), store: store);
+        await Temp(async root =>
+        {
+            var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
+            var pending = await client.DownloadAndVerifyAsync(candidate, root);
+            File.Delete(pending.InstallerPath);
+            await ThrowsAsync<UpdateSecurityException>(() => client.AcceptVerifiedInstallerAsync(pending));
+            Assert(store.State is null, "Missing pending installer advanced the acceptance state.");
+        });
+    }
+
+    private static async Task ChangedPendingInstaller()
+    {
+        var bytes = Bytes("original");
+        var store = new MemoryStore();
+        using var client = Client(Config(), FullHandler(63, "2.0.0", bytes, bytes), store: store);
+        await Temp(async root =>
+        {
+            var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
+            var pending = await client.DownloadAndVerifyAsync(candidate, root);
+            await File.WriteAllBytesAsync(pending.InstallerPath, Bytes("tampered"));
+            await ThrowsAsync<UpdateSecurityException>(() => client.AcceptVerifiedInstallerAsync(pending));
+            Assert(store.State is null, "Changed pending installer advanced the acceptance state.");
+        });
     }
 
     private static async Task BadDownload()
@@ -184,11 +286,22 @@ internal static class Harness
 
     private static async Task LocalAppDataRoot()
     {
+        Throws<ArgumentException>(() => UpdateClient.CreateForLocalAppData(Config(), "DesktopFolders.Update.Tests-sibling"));
         var bytes = Bytes("installer"); using var client = Client(Config(), FullHandler(40, "2.0.0", bytes, bytes));
         var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
-        var outside = Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))!, "DesktopFolders.Update.Tests-outside-" + Guid.NewGuid().ToString("N"));
-        await ThrowsAsync<UpdateSecurityException>(() => client.DownloadAndVerifyAsync(candidate, outside));
-        Assert(!Directory.Exists(outside), "Rejected root was created.");
+        var outsideLocalAppData = Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))!, "DesktopFolders.Update.Tests-outside-" + Guid.NewGuid().ToString("N"));
+        await ThrowsAsync<UpdateSecurityException>(() => client.DownloadAndVerifyAsync(candidate, outsideLocalAppData));
+        Assert(!Directory.Exists(outsideLocalAppData), "Rejected root outside LocalAppData was created.");
+        var sibling = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopFolders.Update.Tests-sibling-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await ThrowsAsync<UpdateSecurityException>(() => client.DownloadAndVerifyAsync(candidate, sibling));
+            Assert(!Directory.Exists(sibling), "Rejected sibling LocalAppData root was created.");
+        }
+        finally
+        {
+            if (Directory.Exists(sibling)) Directory.Delete(sibling, true);
+        }
     }
 
     private static async Task Cleanup()
@@ -205,7 +318,7 @@ internal static class Harness
     private static string Manifest(string version, string name, string hash, long size) => $"{{\"schemaVersion\":1,\"version\":\"{version}\",\"releaseUrl\":\"https://github.com/acme/desktop-folders/releases/tag/v{version}\",\"installerAssetName\":\"{name}\",\"sha256\":\"{hash}\",\"sizeBytes\":{size},\"updateBehavior\":\"download-then-prompt\",\"signingRequired\":false,\"signing\":{{\"required\":false,\"status\":\"unsigned\",\"subject\":null,\"thumbprint\":null}}}}";
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value); private static string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     private static HttpResponseMessage Json(string value) => new(HttpStatusCode.OK) { Content = new StringContent(value, Encoding.UTF8, "application/json") }; private static HttpResponseMessage Binary(byte[] value) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(value) }; private static HttpResponseMessage Redirect(string value) => new(HttpStatusCode.Found) { Headers = { Location = new Uri(value) } };
-    private static async Task Temp(Func<string, Task> action) { var root = Path.Combine(Path.GetTempPath(), "DesktopFolders.Update.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); try { await action(root); } finally { Directory.Delete(root, true); } }
+    private static async Task Temp(Func<string, Task> action) { var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopFolders", "tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); try { await action(root); } finally { Directory.Delete(root, true); } }
     private static void Assert(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
     private static async Task ThrowsAsync<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }

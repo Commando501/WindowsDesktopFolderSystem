@@ -59,11 +59,19 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Tests failed for '$($testProject.FullName)'." }
           }
 
+      - name: Validate release behavior
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/tests/ReleaseValidation.Tests.ps1
+
       - name: Publish self-contained app
         shell: pwsh
         run: |
           $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
           ./scripts/Publish-App.ps1 -Version $version -NoRestore
+
+      - name: Validate publish contents
+        shell: pwsh
+        run: ./scripts/Test-PublishContents.ps1 -PublishDirectory ./artifacts/publish/win-x64
 
       - name: Smoke-test release manifest
         shell: pwsh

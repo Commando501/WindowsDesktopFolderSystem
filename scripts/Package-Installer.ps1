@@ -51,6 +51,8 @@ if (-not (Test-Path -LiteralPath $applicationPath -PathType Leaf)) {
     throw "Published application was not found at '$applicationPath'. Run Publish-App.ps1 first."
 }
 
+& (Join-Path $PSScriptRoot 'Test-PublishContents.ps1') -PublishDirectory $PublishDirectory | Out-Null
+
 if (-not (Test-Path -LiteralPath $installerScript -PathType Leaf)) {
     throw "Inno Setup script was not found at '$installerScript'."
 }

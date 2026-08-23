@@ -1,5 +1,7 @@
 # Desktop Companion Integration Implementation Plan
 
+> **Status (superseded):** This historical integration plan is superseded for release qualification by [the 2026-08-23 release qualification plan](2026-08-23-release-qualification.md). Its task checkboxes are preserved as historical record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:test-driven-development for behavior changes. Work in the existing checkout, respect the ownership table below, and do not commit.
 
 **Goal:** Finish the interrupted domain/UI integration, add safe persisted editing and updating, and produce a validated .NET 10 Windows release pipeline.

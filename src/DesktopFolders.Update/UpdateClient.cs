@@ -30,8 +30,8 @@ public sealed class UpdateClient : IDisposable
 
     public static UpdateClient CreateForLocalAppData(UpdateRepositoryConfiguration configuration, string productDirectoryName, UpdateClientOptions? options = null)
     {
-        if (string.IsNullOrWhiteSpace(productDirectoryName) || productDirectoryName != Path.GetFileName(productDirectoryName))
-            throw new ArgumentException("A single product directory name is required.", nameof(productDirectoryName));
+        if (!string.Equals(productDirectoryName, "DesktopFolders", StringComparison.Ordinal))
+            throw new ArgumentException("The updater state must use the DesktopFolders LocalAppData directory.", nameof(productDirectoryName));
         var productRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), productDirectoryName);
         return new(configuration, new JsonFileUpdateStateStore(Path.Combine(productRoot, "update-state.json")), options);
     }
@@ -58,7 +58,7 @@ public sealed class UpdateClient : IDisposable
     public async Task<VerifiedInstaller> DownloadAndVerifyAsync(UpdateCandidate candidate, string localAppDataTempRoot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidate); if (string.IsNullOrWhiteSpace(localAppDataTempRoot)) throw new ArgumentException("A caller-supplied temp root is required.", nameof(localAppDataTempRoot));
-        var root = Path.GetFullPath(localAppDataTempRoot); EnsureUnderLocalAppData(root); Directory.CreateDirectory(root); CleanStaleFiles(root);
+        var root = Path.GetFullPath(localAppDataTempRoot); EnsureUnderProductRoot(root); Directory.CreateDirectory(root); CleanStaleFiles(root);
         var prior = await _stateStore.LoadAsync(cancellationToken); if (UpdateAcceptancePolicy.IsRejected(candidate.Version, candidate.ReleaseId, prior)) throw new UpdateSecurityException("Release is a downgrade or replay.");
         if (candidate.Manifest.SizeBytes > _options.MaxDownloadBytes) throw new UpdateSecurityException("Installer exceeds the download byte limit.");
         var path = Path.Combine(root, FilePrefix + Guid.NewGuid().ToString("N") + ".download");
@@ -77,10 +77,41 @@ public sealed class UpdateClient : IDisposable
             var actualHash = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(); if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(actualHash), Convert.FromHexString(candidate.Manifest.Sha256))) throw new UpdateSecurityException("Installer SHA-256 does not match the manifest.");
             await output.DisposeAsync();
             var finalPath = Path.Combine(root, FilePrefix + Guid.NewGuid().ToString("N") + "-" + candidate.Manifest.InstallerAssetName); File.Move(path, finalPath);
-            await _stateStore.SaveAsync(new(candidate.Version, candidate.ReleaseId), cancellationToken); return new(finalPath, candidate.ReleaseId, candidate.Version);
+            return new(finalPath, candidate.ReleaseId, candidate.Version)
+            {
+                VerifiedSizeBytes = candidate.Manifest.SizeBytes,
+                VerifiedSha256 = candidate.Manifest.Sha256
+            };
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested) { if (File.Exists(path)) File.Delete(path); throw new UpdateNetworkException("Installer download timed out.", exception); }
         catch { if (File.Exists(path)) File.Delete(path); throw; }
+    }
+
+    public async Task AcceptVerifiedInstallerAsync(VerifiedInstaller installer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(installer);
+        var path = Path.GetFullPath(installer.InstallerPath);
+        EnsureUnderProductRoot(path);
+        if (installer.VerifiedSizeBytes <= 0 || installer.VerifiedSha256.Length != 64)
+            throw new UpdateSecurityException("Installer is not a pending verification from this updater.");
+
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (stream.Length != installer.VerifiedSizeBytes) throw new UpdateSecurityException("Pending installer size changed after verification.");
+            var actualHash = await SHA256.HashDataAsync(stream, cancellationToken);
+            if (!CryptographicOperations.FixedTimeEquals(actualHash, Convert.FromHexString(installer.VerifiedSha256)))
+                throw new UpdateSecurityException("Pending installer SHA-256 changed after verification.");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new UpdateSecurityException("Pending installer could not be reverified.", exception);
+        }
+
+        var prior = await _stateStore.LoadAsync(cancellationToken);
+        if (UpdateAcceptancePolicy.IsRejected(installer.Version, installer.ReleaseId, prior))
+            throw new UpdateSecurityException("Release is a downgrade or replay.");
+        await _stateStore.SaveAsync(new(installer.Version, installer.ReleaseId), cancellationToken);
     }
 
     private async Task<string> GetBoundedTextAsync(Uri uri, long maxBytes, CancellationToken cancellationToken)
@@ -144,11 +175,12 @@ public sealed class UpdateClient : IDisposable
     }
 
     private void CleanStaleFiles(string root) { var cutoff = DateTime.UtcNow - _options.StaleFileAge; foreach (var path in Directory.EnumerateFiles(root, FilePrefix + "*", SearchOption.TopDirectoryOnly)) { var full = Path.GetFullPath(path); if (Path.GetDirectoryName(full) == root && File.GetLastWriteTimeUtc(full) < cutoff) { try { File.Delete(full); } catch (IOException) { } catch (UnauthorizedAccessException) { } } } }
-    private static void EnsureUnderLocalAppData(string path)
+    private static void EnsureUnderProductRoot(string path)
     {
-        var localAppData = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
-        var prefix = localAppData.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) throw new UpdateSecurityException("Updater temp root must be inside LocalAppData.");
+        var productRoot = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopFolders"));
+        var prefix = productRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!path.Equals(productRoot, StringComparison.OrdinalIgnoreCase) && !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new UpdateSecurityException("Updater files must be inside the DesktopFolders LocalAppData directory.");
     }
     private static JsonElement Required(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value : throw new JsonException(); private static string String(JsonElement item, string name) { var value = Required(item, name); return value.ValueKind == JsonValueKind.String ? value.GetString()! : throw new JsonException(); }
     private static bool Bool(JsonElement item, string name) { var value = Required(item, name); return value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : throw new JsonException(); }

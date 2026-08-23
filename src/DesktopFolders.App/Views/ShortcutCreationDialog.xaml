@@ -6,6 +6,7 @@
         Height="430"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
+        FocusManager.FocusedElement="{Binding ElementName=KindBox}"
         Background="#FF121622"
         Foreground="#FFF5F5FA">
     <Grid Margin="24">
@@ -69,8 +70,8 @@
         <TextBlock x:Name="ErrorText" Grid.Row="5" Margin="130,12,0,0"
                    Foreground="#FFFF8A9D" TextWrapping="Wrap" />
         <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Cancel" Padding="18,7" Margin="0,0,8,0" Click="CancelButton_Click" />
-            <Button Content="Add shortcut" Padding="18,7" Click="AddButton_Click" />
+            <Button Content="Cancel" Padding="18,7" Margin="0,0,8,0" IsCancel="True" Click="CancelButton_Click" />
+            <Button Content="Add shortcut" Padding="18,7" IsDefault="True" Click="AddButton_Click" />
         </StackPanel>
     </Grid>
 </Window>

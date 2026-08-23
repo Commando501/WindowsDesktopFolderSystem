@@ -35,15 +35,12 @@ jobs:
       - name: Validate release tag
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$') {
-            throw "Tag '$tag' must be v-prefixed SemVer."
-          }
-          $version = $tag.Substring(1)
-          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
-          "INSTALLER_NAME=DesktopFolders-Setup-$version.exe" >> $env:GITHUB_ENV
-          "CHECKSUM_NAME=DesktopFolders-Setup-$version.exe.sha256" >> $env:GITHUB_ENV
-          "RELEASE_STAGE=./artifacts/release/$version" >> $env:GITHUB_ENV
+          $release = ./scripts/Resolve-ReleaseVersion.ps1 -Tag $env:GITHUB_REF_NAME
+          "RELEASE_VERSION=$($release.Version)" >> $env:GITHUB_ENV
+          "RELEASE_CHANNEL=$($release.Channel)" >> $env:GITHUB_ENV
+          "INSTALLER_NAME=$($release.InstallerName)" >> $env:GITHUB_ENV
+          "CHECKSUM_NAME=$($release.ChecksumName)" >> $env:GITHUB_ENV
+          "RELEASE_STAGE=$($release.ReleaseStage)" >> $env:GITHUB_ENV
 
       - name: Restore
         shell: pwsh
@@ -190,12 +187,14 @@ jobs:
             '--generate-notes',
             '--title', "Desktop Folders $env:RELEASE_VERSION"
           )
-          $precedenceVersion = ($env:RELEASE_VERSION -split '\+', 2)[0]
-          if ($precedenceVersion.Contains('-')) {
+          if ($env:RELEASE_CHANNEL -eq 'Prerelease') {
             $arguments += '--prerelease'
           }
-          else {
+          elseif ($env:RELEASE_CHANNEL -eq 'Stable') {
             $arguments += '--latest'
+          }
+          else {
+            throw "Unexpected release channel '$env:RELEASE_CHANNEL'."
           }
 
           & gh @arguments
