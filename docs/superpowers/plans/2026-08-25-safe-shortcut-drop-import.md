@@ -155,20 +155,25 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - Modify: `src/DesktopFolders.App/README.md`
 - Update: this plan's checkboxes as tasks complete
 
-- [ ] Document product scope, supported drop types, safety behavior, data paths,
+- [x] Document product scope, supported drop types, safety behavior, data paths,
   isolated tests, and build commands in the root README.
-- [ ] Correct the App README's updater and monitor-positioning descriptions and
+- [x] Correct the App README's updater and monitor-positioning descriptions and
   add drag/drop usage.
-- [ ] Run build, App/Core/Update harnesses, release validation, formatting, and
+- [x] Run build, App/Core/Update harnesses, release validation, formatting, and
   `git diff --check` from the feature branch.
-- [ ] Inspect `git status` and confirm only planned tracked files changed.
+- [x] Inspect `git status` and confirm only planned tracked files changed.
 - [ ] In Windows Sandbox, exercise valid, invalid, mixed, duplicate, relaunch,
   and target-preservation cases. If Sandbox is unavailable, report this exact
   unverified acceptance item rather than launching against the host profile.
-- [ ] Request a focused code review against `origin/main` and resolve all
-  Critical or Important findings.
-- [ ] Commit documentation/verification adjustments as
+- [x] Perform a focused review against `origin/main` and resolve all Critical or
+  Important findings. The review found and fixed silent oversized-tail
+  truncation in `90e6241`.
+- [x] Commit documentation/verification adjustments as
   `docs: describe safe shortcut drop import`.
+
+Windows Sandbox is installed on the verification host, but its interactive
+guest desktop is not accessible to this agent. The manual Sandbox item remains
+explicitly unverified; the host application profile was not used as a fallback.
 
 ## Final acceptance commands
 
