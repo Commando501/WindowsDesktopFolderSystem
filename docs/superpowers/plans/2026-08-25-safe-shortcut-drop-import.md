@@ -95,14 +95,14 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - Produces:
   `ShortcutDropDataReader.TryRead(IDataObject, out IReadOnlyList<ShortcutImportInput>)`.
 
-- [ ] Add tests using real WPF `DataObject` instances for FileDrop, Unicode-text
+- [x] Add tests using real WPF `DataObject` instances for FileDrop, Unicode-text
   HTTP/HTTPS, mixed formats, unsupported text, custom formats, empty data, and
   the 256-item bound.
-- [ ] Run the App harness and verify RED because the reader is absent.
-- [ ] Implement the smallest adapter: prefer FileDrop, otherwise accept one
+- [x] Run the App harness and verify RED because the reader is absent.
+- [x] Implement the smallest adapter: prefer FileDrop, otherwise accept one
   HTTP/HTTPS text value, otherwise return false.
-- [ ] Run the App harness and verify GREEN.
-- [ ] Commit as `feat: read bounded shortcut drop payloads`.
+- [x] Run the App harness and verify GREEN.
+- [x] Commit as `feat: read bounded shortcut drop payloads`.
 
 ### Task 4: Add one validated batch to the active folder
 

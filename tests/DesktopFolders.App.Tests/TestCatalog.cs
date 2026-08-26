@@ -28,6 +28,10 @@ internal static class TestCatalog
         ("window positioning uses selected-monitor DPI", WindowPositioningTests.UsesTheSelectedMonitorAndItsDpi),
         ("shortcut import classifies supported targets", ShortcutImportTests.ClassifiesSupportedTargets),
         ("shortcut import rejects unsafe targets without changing files", ShortcutImportTests.RejectsUnsafeTargetsWithoutChangingFiles),
-        ("shortcut import bounds oversized batches", ShortcutImportTests.BoundsOversizedBatches)
+        ("shortcut import bounds oversized batches", ShortcutImportTests.BoundsOversizedBatches),
+        ("shortcut drop reader reads file payloads", ShortcutDropDataReaderTests.ReadsFileDropPayloads),
+        ("shortcut drop reader reads one website and prefers files", ShortcutDropDataReaderTests.ReadsOneWebsiteAndPrefersFileDrop),
+        ("shortcut drop reader rejects unsupported payloads", ShortcutDropDataReaderTests.RejectsUnsupportedAndEmptyPayloads),
+        ("shortcut drop reader bounds file payloads", ShortcutDropDataReaderTests.BoundsFileDropPayloads)
     ];
 }
