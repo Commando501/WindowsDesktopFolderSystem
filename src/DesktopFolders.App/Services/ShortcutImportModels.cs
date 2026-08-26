@@ -24,3 +24,7 @@ public sealed record ShortcutImportRejection(
 public sealed record ShortcutImportBatch(
     IReadOnlyList<ShortcutDefinition> Accepted,
     IReadOnlyList<ShortcutImportRejection> Rejected);
+
+public sealed record ShortcutImportSummary(
+    int AddedCount,
+    IReadOnlyList<ShortcutImportRejection> Rejections);

@@ -32,6 +32,9 @@ internal static class TestCatalog
         ("shortcut drop reader reads file payloads", ShortcutDropDataReaderTests.ReadsFileDropPayloads),
         ("shortcut drop reader reads one website and prefers files", ShortcutDropDataReaderTests.ReadsOneWebsiteAndPrefersFileDrop),
         ("shortcut drop reader rejects unsupported payloads", ShortcutDropDataReaderTests.RejectsUnsupportedAndEmptyPayloads),
-        ("shortcut drop reader bounds file payloads", ShortcutDropDataReaderTests.BoundsFileDropPayloads)
+        ("shortcut drop reader bounds file payloads", ShortcutDropDataReaderTests.BoundsFileDropPayloads),
+        ("shortcut batch import is stable and validator-clean", ShortcutBatchImportTests.ImportsOneStableValidatedBatch),
+        ("shortcut batch import requires a folder and skips duplicates", ShortcutBatchImportTests.RequiresAnActiveFolderAndSkipsCanonicalDuplicates),
+        ("shortcut batch import enforces library limits", ShortcutBatchImportTests.EnforcesAllLibraryCapacityLimits)
     ];
 }

@@ -118,16 +118,16 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - Produces:
   `MainWindowViewModel.ImportShortcuts(IReadOnlyList<ShortcutImportInput>)`.
 
-- [ ] Add tests for no active folder, active-folder placement, stable order,
+- [x] Add tests for no active folder, active-folder placement, stable order,
   mixed success, duplicate skipping, shortcut/placement limits, deterministic
   coordinates, one `LibraryChanged` event, and a validator-clean snapshot.
-- [ ] Run the App harness and verify RED because batch import is absent.
-- [ ] Inject `IShortcutImportService` through the view-model constructor.
-- [ ] Implement capacity and canonical duplicate checks before adding each
+- [x] Run the App harness and verify RED because batch import is absent.
+- [x] Inject `IShortcutImportService` through the view-model constructor.
+- [x] Implement capacity and canonical duplicate checks before adding each
   accepted definition.
-- [ ] Add batch-notification coalescing so one drop publishes one final change.
-- [ ] Run the App and Core harnesses and verify GREEN.
-- [ ] Commit as `feat: add shortcut batches to the active folder`.
+- [x] Add batch-notification coalescing so one drop publishes one final change.
+- [x] Run the App and Core harnesses and verify GREEN.
+- [x] Commit as `feat: add shortcut batches to the active folder`.
 
 ### Task 5: Wire the folder drop surface
 

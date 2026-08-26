@@ -14,4 +14,8 @@
     <ProjectReference Include="..\DesktopFolders.Core\DesktopFolders.Core.csproj" />
     <ProjectReference Include="..\DesktopFolders.Update\DesktopFolders.Update.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DesktopFolders.App.Tests" />
+  </ItemGroup>
 </Project>
