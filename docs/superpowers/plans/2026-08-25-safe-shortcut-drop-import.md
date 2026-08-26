@@ -45,18 +45,18 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - Produces: an internal `UpdateClient` constructor accepting that boundary.
 - Preserves: all existing public constructors and `CreateForLocalAppData`.
 
-- [ ] Add a harness case that constructs the real client with a unique `%TEMP%`
+- [x] Add a harness case that constructs the real client with a unique `%TEMP%`
   product root, downloads there, and proves a sibling path is rejected.
-- [ ] Change the harness helper to reference the not-yet-existing internal
+- [x] Change the harness helper to reference the not-yet-existing internal
   constructor and run `dotnet build` to verify RED through the missing API.
-- [ ] Add `InternalsVisibleTo` for `DesktopFolders.Update.Tests`.
-- [ ] Implement `UpdateStorageBoundary` and route download containment through
+- [x] Add `InternalsVisibleTo` for `DesktopFolders.Update.Tests`.
+- [x] Implement `UpdateStorageBoundary` and route download containment through
   the production or injected boundary.
-- [ ] Replace the harness `Temp` helper with one harness-owned root beneath
+- [x] Replace the harness `Temp` helper with one harness-owned root beneath
   `%TEMP%\DesktopFolders.Update.Tests\<guid>` and clean it in `finally`.
-- [ ] Run the Update harness and verify all existing plus new cases pass without
+- [x] Run the Update harness and verify all existing plus new cases pass without
   touching `%LOCALAPPDATA%\DesktopFolders`.
-- [ ] Commit as `test: isolate updater storage from the user profile`.
+- [x] Commit as `test: isolate updater storage from the user profile`.
 
 ### Task 2: Classify safe shortcut import inputs
 
@@ -181,4 +181,3 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/tests/ReleaseV
 dotnet format ./src/DesktopFolders.App/DesktopFolders.App.csproj --verify-no-changes --no-restore --verbosity minimal
 git diff --check
 ```
-

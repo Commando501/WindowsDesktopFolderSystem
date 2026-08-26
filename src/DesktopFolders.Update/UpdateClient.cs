@@ -14,6 +14,7 @@ public sealed class UpdateClient : IDisposable
     private readonly IUpdateStateStore _stateStore;
     private readonly HttpClient _httpClient;
     private readonly UpdateClientOptions _options;
+    private readonly UpdateStorageBoundary _storageBoundary;
 
     public UpdateClient(UpdateRepositoryConfiguration configuration, IUpdateStateStore stateStore, UpdateClientOptions? options = null)
         : this(configuration, stateStore, new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }, options)
@@ -21,8 +22,19 @@ public sealed class UpdateClient : IDisposable
     }
 
     public UpdateClient(UpdateRepositoryConfiguration configuration, IUpdateStateStore stateStore, HttpMessageHandler handler, UpdateClientOptions? options = null)
+        : this(configuration, stateStore, handler, CreateProductionStorageBoundary(), options)
+    {
+    }
+
+    internal UpdateClient(
+        UpdateRepositoryConfiguration configuration,
+        IUpdateStateStore stateStore,
+        HttpMessageHandler handler,
+        UpdateStorageBoundary storageBoundary,
+        UpdateClientOptions? options = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration)); _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore)); _options = options ?? new();
+        _storageBoundary = storageBoundary ?? throw new ArgumentNullException(nameof(storageBoundary));
         if (_options.MaxApiResponseBytes <= 0 || _options.MaxDownloadBytes <= 0 || _options.MaxRedirects < 0 || _options.RequestTimeout <= TimeSpan.Zero || _options.StaleFileAge < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(options));
         _httpClient = new HttpClient(handler ?? throw new ArgumentNullException(nameof(handler)), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DesktopFolders-Updater/1.0"); _httpClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
@@ -58,7 +70,7 @@ public sealed class UpdateClient : IDisposable
     public async Task<VerifiedInstaller> DownloadAndVerifyAsync(UpdateCandidate candidate, string localAppDataTempRoot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidate); if (string.IsNullOrWhiteSpace(localAppDataTempRoot)) throw new ArgumentException("A caller-supplied temp root is required.", nameof(localAppDataTempRoot));
-        var root = Path.GetFullPath(localAppDataTempRoot); EnsureUnderProductRoot(root); Directory.CreateDirectory(root); CleanStaleFiles(root);
+        var root = Path.GetFullPath(localAppDataTempRoot); _storageBoundary.EnsureContained(root); Directory.CreateDirectory(root); CleanStaleFiles(root);
         var prior = await _stateStore.LoadAsync(cancellationToken); if (UpdateAcceptancePolicy.IsRejected(candidate.Version, candidate.ReleaseId, prior)) throw new UpdateSecurityException("Release is a downgrade or replay.");
         if (candidate.Manifest.SizeBytes > _options.MaxDownloadBytes) throw new UpdateSecurityException("Installer exceeds the download byte limit.");
         var path = Path.Combine(root, FilePrefix + Guid.NewGuid().ToString("N") + ".download");
@@ -92,7 +104,7 @@ public sealed class UpdateClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(installer);
         var path = Path.GetFullPath(installer.InstallerPath);
-        EnsureUnderProductRoot(path);
+        _storageBoundary.EnsureContained(path);
         if (installer.VerifiedSizeBytes <= 0 || installer.VerifiedSha256.Length != 64)
             throw new UpdateSecurityException("Installer is not a pending verification from this updater.");
 
@@ -195,13 +207,10 @@ public sealed class UpdateClient : IDisposable
     }
 
     private void CleanStaleFiles(string root) { var cutoff = DateTime.UtcNow - _options.StaleFileAge; foreach (var path in Directory.EnumerateFiles(root, FilePrefix + "*", SearchOption.TopDirectoryOnly)) { var full = Path.GetFullPath(path); if (Path.GetDirectoryName(full) == root && File.GetLastWriteTimeUtc(full) < cutoff) { try { File.Delete(full); } catch (IOException) { } catch (UnauthorizedAccessException) { } } } }
-    private static void EnsureUnderProductRoot(string path)
-    {
-        var productRoot = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopFolders"));
-        var prefix = productRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        if (!path.Equals(productRoot, StringComparison.OrdinalIgnoreCase) && !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            throw new UpdateSecurityException("Updater files must be inside the DesktopFolders LocalAppData directory.");
-    }
+    private static UpdateStorageBoundary CreateProductionStorageBoundary() =>
+        new(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DesktopFolders"));
     private static JsonElement Required(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value : throw new JsonException(); private static string String(JsonElement item, string name) { var value = Required(item, name); return value.ValueKind == JsonValueKind.String ? value.GetString()! : throw new JsonException(); }
     private static bool Bool(JsonElement item, string name) { var value = Required(item, name); return value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : throw new JsonException(); }
     private static Uri Uri(string value) => System.Uri.TryCreate(value, UriKind.Absolute, out var uri) ? uri : throw new JsonException();
