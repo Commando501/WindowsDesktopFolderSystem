@@ -139,14 +139,14 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - Consumes: `ShortcutDropDataReader.TryRead` and
   `MainWindowViewModel.ImportShortcuts`.
 
-- [ ] Add `AllowDrop` and drag/drop event bindings only to the open-folder
+- [x] Add `AllowDrop` and drag/drop event bindings only to the open-folder
   content surface.
-- [ ] Add a visual Copy-target highlight and update the empty-state copy.
-- [ ] Implement code-behind that sets Copy/None effects, resets visual state,
+- [x] Add a visual Copy-target highlight and update the empty-state copy.
+- [x] Implement code-behind that sets Copy/None effects, resets visual state,
   invokes batch import, and displays a bounded rejection summary.
-- [ ] Build immediately and fix only compile/binding errors introduced here.
-- [ ] Run the complete App harness.
-- [ ] Commit as `feat: import shortcuts by dropping them into a folder`.
+- [x] Build immediately and fix only compile/binding errors introduced here.
+- [x] Run the complete App harness.
+- [x] Commit as `feat: import shortcuts by dropping them into a folder`.
 
 ### Task 6: Document and verify the phase
 

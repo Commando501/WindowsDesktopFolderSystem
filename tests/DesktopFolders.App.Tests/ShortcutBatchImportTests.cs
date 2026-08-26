@@ -140,6 +140,33 @@ internal static class ShortcutBatchImportTests
         return Task.CompletedTask;
     }
 
+    public static Task FormatsBoundedPrivacySafeRejections()
+    {
+        var summary = new ShortcutImportSummary(
+            2,
+            Enumerable.Range(0, 7)
+                .Select(index => new ShortcutImportRejection(
+                    $@"C:\SECRET-PATH-{index}.txt",
+                    $"Reason {index}"))
+                .ToArray());
+
+        var message = ShortcutImportMessageFormatter.Format(summary);
+
+        TestSupport.Assert(
+            message.Contains("Added 2", StringComparison.Ordinal)
+            && message.Contains("Skipped 7", StringComparison.Ordinal),
+            "The rejection message omitted its aggregate counts.");
+        TestSupport.Assert(
+            Enumerable.Range(0, 5).All(index => message.Contains($"Reason {index}", StringComparison.Ordinal)),
+            "The bounded rejection message omitted an expected reason.");
+        TestSupport.Assert(
+            !message.Contains("Reason 5", StringComparison.Ordinal)
+            && !message.Contains("SECRET-PATH", StringComparison.Ordinal)
+            && message.Contains("2 more", StringComparison.Ordinal),
+            "The rejection message was unbounded or exposed target values.");
+        return Task.CompletedTask;
+    }
+
     private static MainWindowViewModel CreateViewModel(IShortcutImportService importService)
     {
         var graph = LibraryViewModelMapper.ToViewModels(CreateLibrary());

@@ -20,6 +20,10 @@
         Foreground="#F7F7FB">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <SolidColorBrush x:Key="FolderDropSurfaceBrush" Color="#32070A12" />
+        <SolidColorBrush x:Key="FolderDropBorderBrush" Color="#18FFFFFF" />
+        <SolidColorBrush x:Key="FolderDropActiveSurfaceBrush" Color="#30245C4A" />
+        <SolidColorBrush x:Key="FolderDropActiveBorderBrush" Color="#B857D4A7" />
 
         <Style x:Key="IconButtonStyle" TargetType="Button">
             <Setter Property="Foreground" Value="#D8D9E3" />
@@ -477,7 +481,17 @@
                                     </Border>
                                 </Grid>
 
-                                <Border Grid.Row="2" Background="#32070A12" CornerRadius="17" BorderBrush="#18FFFFFF" BorderThickness="1">
+                                <Border x:Name="FolderDropSurface"
+                                        Grid.Row="2"
+                                        Background="{StaticResource FolderDropSurfaceBrush}"
+                                        CornerRadius="17"
+                                        BorderBrush="{StaticResource FolderDropBorderBrush}"
+                                        BorderThickness="1"
+                                        AllowDrop="True"
+                                        PreviewDragEnter="FolderDropSurface_PreviewDragEnter"
+                                        PreviewDragOver="FolderDropSurface_PreviewDragOver"
+                                        PreviewDragLeave="FolderDropSurface_PreviewDragLeave"
+                                        PreviewDrop="FolderDropSurface_PreviewDrop">
                                     <Grid>
                                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12">
                                             <ItemsControl ItemsSource="{Binding CurrentFolder.Children}"
@@ -537,7 +551,11 @@
                                                 </Style>
                                             </StackPanel.Style>
                                             <TextBlock Text="＋" Foreground="#777D91" FontSize="26" HorizontalAlignment="Center" />
-                                            <TextBlock Margin="0,8,0,0" Text="Drop shortcuts here" Foreground="#A5A9B9" FontSize="12" />
+                                            <TextBlock Margin="0,8,0,0"
+                                                       Text="Drop files, folders, apps, links, or one website here"
+                                                       Foreground="#A5A9B9"
+                                                       FontSize="12"
+                                                       TextAlignment="Center" />
                                         </StackPanel>
                                     </Grid>
                                 </Border>
