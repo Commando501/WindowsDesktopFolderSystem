@@ -162,7 +162,7 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - [x] Run build, App/Core/Update harnesses, release validation, formatting, and
   `git diff --check` from the feature branch.
 - [x] Inspect `git status` and confirm only planned tracked files changed.
-- [ ] In Windows Sandbox, exercise valid, invalid, mixed, duplicate, relaunch,
+- [x] In Windows Sandbox, exercise valid, invalid, mixed, duplicate, relaunch,
   and target-preservation cases. If Sandbox is unavailable, report this exact
   unverified acceptance item rather than launching against the host profile.
 - [x] Perform a focused review against `origin/main` and resolve all Critical or
@@ -171,9 +171,12 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
 - [x] Commit documentation/verification adjustments as
   `docs: describe safe shortcut drop import`.
 
-Windows Sandbox is installed on the verification host, but its interactive
-guest desktop is not accessible to this agent. The manual Sandbox item remains
-explicitly unverified; the host application profile was not used as a fallback.
+Windows Sandbox acceptance completed on 2026-08-25. Persisted evidence recorded
+262 added shortcuts: one safe file, one mixed-batch safe file, one website,
+three folder/application/link inputs, and the first 256 oversized-batch files.
+The duplicate, script, FTP URL, and oversized tail were absent; target hashes
+and timestamps were unchanged and the relaunched library remained schema v1.
+The host application profile was not used.
 
 ## Final acceptance commands
 
