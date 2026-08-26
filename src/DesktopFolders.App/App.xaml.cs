@@ -49,6 +49,7 @@ public partial class App : Application
                 graph,
                 new ShortcutLauncher(),
                 new ShortcutCreationService(),
+                new ShortcutImportService(),
                 initialStatus);
             _saveCoordinator = new(store, libraryPath);
             _saveCoordinator.SaveFailed += OnSaveFailed;

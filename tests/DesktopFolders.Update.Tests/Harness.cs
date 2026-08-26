@@ -7,6 +7,11 @@ namespace DesktopFolders.Update.Tests;
 
 internal static class Harness
 {
+    private static readonly string HarnessRoot = Path.Combine(
+        Path.GetTempPath(),
+        "DesktopFolders.Update.Tests",
+        Guid.NewGuid().ToString("N"));
+
     private static async Task<int> Main()
     {
         var tests = new (string, Func<Task>)[]
@@ -24,14 +29,21 @@ internal static class Harness
             ("changed pending installer is untrusted", ChangedPendingInstaller),
             ("hash size and byte-limit rejection", BadDownload), ("installer read faults are normalized and cleaned", InstallerReadFaults),
             ("downgrade replay state", Replay), ("response body timeout", BodyTimeout),
-            ("JSON state round-trip is strict and monotonic", StatePersistence), ("downloads require the DesktopFolders LocalAppData root", LocalAppDataRoot),
+            ("JSON state round-trip is strict and monotonic", StatePersistence), ("production and test storage roots stay confined", StorageRoots),
             ("CreateNew and safe cleanup", Cleanup)
         };
         var failed = 0;
-        foreach (var (name, run) in tests)
+        try
         {
-            try { await run(); Console.WriteLine($"PASS {name}"); }
-            catch (Exception exception) { failed++; Console.Error.WriteLine($"FAIL {name}: {exception}"); }
+            foreach (var (name, run) in tests)
+            {
+                try { await run(); Console.WriteLine($"PASS {name}"); }
+                catch (Exception exception) { failed++; Console.Error.WriteLine($"FAIL {name}: {exception}"); }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(HarnessRoot)) Directory.Delete(HarnessRoot, recursive: true);
         }
         Console.WriteLine($"{tests.Length - failed}/{tests.Length} tests passed.");
         return failed == 0 ? 0 : 1;
@@ -330,24 +342,24 @@ internal static class Harness
         });
     }
 
-    private static async Task LocalAppDataRoot()
+    private static async Task StorageRoots()
     {
         Throws<ArgumentException>(() => UpdateClient.CreateForLocalAppData(Config(), "DesktopFolders.Update.Tests-sibling"));
         var bytes = Bytes("installer"); using var client = Client(Config(), FullHandler(40, "2.0.0", bytes, bytes));
         var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!;
-        var outsideLocalAppData = Path.Combine(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))!, "DesktopFolders.Update.Tests-outside-" + Guid.NewGuid().ToString("N"));
-        await ThrowsAsync<UpdateSecurityException>(() => client.DownloadAndVerifyAsync(candidate, outsideLocalAppData));
-        Assert(!Directory.Exists(outsideLocalAppData), "Rejected root outside LocalAppData was created.");
-        var sibling = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopFolders.Update.Tests-sibling-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            await ThrowsAsync<UpdateSecurityException>(() => client.DownloadAndVerifyAsync(candidate, sibling));
-            Assert(!Directory.Exists(sibling), "Rejected sibling LocalAppData root was created.");
-        }
-        finally
-        {
-            if (Directory.Exists(sibling)) Directory.Delete(sibling, true);
-        }
+        var liveProductRoot = Path.GetFullPath(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DesktopFolders"));
+        Assert(
+            !HarnessRoot.Equals(liveProductRoot, StringComparison.OrdinalIgnoreCase)
+            && !HarnessRoot.StartsWith(liveProductRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+            "The Update harness root overlaps the live DesktopFolders profile.");
+
+        var sibling = Path.Combine(
+            Path.GetDirectoryName(HarnessRoot)!,
+            "DesktopFolders.Update.Tests-sibling-" + Guid.NewGuid().ToString("N"));
+        await ThrowsAsync<UpdateSecurityException>(() => client.DownloadAndVerifyAsync(candidate, sibling));
+        Assert(!Directory.Exists(sibling), "Rejected sibling test root was created.");
     }
 
     private static async Task Cleanup()
@@ -356,7 +368,8 @@ internal static class Harness
         await Temp(async root => { var stale = Path.Combine(root, "DesktopFolders-update-stale.download"); var keep = Path.Combine(root, "keep.txt"); await File.WriteAllTextAsync(stale, "old"); await File.WriteAllTextAsync(keep, "old"); File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-2)); File.SetLastWriteTimeUtc(keep, DateTime.UtcNow.AddDays(-2)); var candidate = (await client.CheckForUpdateAsync(SemanticVersion.Parse("1.0.0"))).Candidate!; var a = await client.DownloadAndVerifyAsync(candidate, root); var b = await client.DownloadAndVerifyAsync(candidate, root); Assert(a.InstallerPath != b.InstallerPath, "Path reused."); Assert(!File.Exists(stale) && File.Exists(keep), "Unsafe cleanup."); });
     }
 
-    private static UpdateClient Client(UpdateRepositoryConfiguration c, Handler h, UpdateClientOptions? o = null, IUpdateStateStore? store = null) => new(c, store ?? new MemoryStore(), h, o);
+    private static UpdateClient Client(UpdateRepositoryConfiguration c, Handler h, UpdateClientOptions? o = null, IUpdateStateStore? store = null) =>
+        new(c, store ?? new MemoryStore(), h, new UpdateStorageBoundary(HarnessRoot), o);
     private static UpdateRepositoryConfiguration Config() => new("acme", "desktop-folders");
     private static Handler CheckHandler(long id, string version, byte[] bytes, bool prerelease = false) { var release = Release(id, "v" + version, false, prerelease, bytes.Length); var manifest = Manifest(version, "installer.exe", Hash(bytes), bytes.Length); return new Handler(r => r.RequestUri!.AbsolutePath.EndsWith("release-manifest.json") ? Json(manifest) : Json("[" + release + "]")); }
     private static Handler FullHandler(long id, string version, byte[] declared, byte[] downloaded) { var check = CheckHandler(id, version, declared); return new Handler((r, ct) => r.RequestUri!.AbsolutePath.EndsWith("installer.exe") ? Task.FromResult(Binary(downloaded)) : check.SendTest(r, ct)); }
@@ -364,7 +377,7 @@ internal static class Harness
     private static string Manifest(string version, string name, string hash, long size) => $"{{\"schemaVersion\":1,\"version\":\"{version}\",\"releaseUrl\":\"https://github.com/acme/desktop-folders/releases/tag/v{version}\",\"installerAssetName\":\"{name}\",\"sha256\":\"{hash}\",\"sizeBytes\":{size},\"updateBehavior\":\"download-then-prompt\",\"signingRequired\":false,\"signing\":{{\"required\":false,\"status\":\"unsigned\",\"subject\":null,\"thumbprint\":null}}}}";
     private static byte[] Bytes(string value) => Encoding.UTF8.GetBytes(value); private static string Hash(byte[] value) => Convert.ToHexString(SHA256.HashData(value)).ToLowerInvariant();
     private static HttpResponseMessage Json(string value) => new(HttpStatusCode.OK) { Content = new StringContent(value, Encoding.UTF8, "application/json") }; private static HttpResponseMessage Binary(byte[] value) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(value) }; private static HttpResponseMessage Redirect(string value) => new(HttpStatusCode.Found) { Headers = { Location = new Uri(value) } };
-    private static async Task Temp(Func<string, Task> action) { var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopFolders", "tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); try { await action(root); } finally { Directory.Delete(root, true); } }
+    private static async Task Temp(Func<string, Task> action) { var root = Path.Combine(HarnessRoot, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); try { await action(root); } finally { Directory.Delete(root, true); } }
     private static void Assert(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
     private static async Task ThrowsAsync<T>(Func<Task> action) where T : Exception { try { await action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }

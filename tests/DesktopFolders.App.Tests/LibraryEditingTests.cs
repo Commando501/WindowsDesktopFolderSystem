@@ -186,7 +186,11 @@ internal static class LibraryEditingTests
     private static MainWindowViewModel CreateViewModel()
     {
         var graph = LibraryViewModelMapper.ToViewModels(CreateLibrary());
-        return new MainWindowViewModel(graph, new ShortcutLauncher(), new CancelShortcutCreationService());
+        return new MainWindowViewModel(
+            graph,
+            new ShortcutLauncher(),
+            new CancelShortcutCreationService(),
+            new ShortcutImportService());
     }
 
     private static DesktopLibrary CreateLibrary()

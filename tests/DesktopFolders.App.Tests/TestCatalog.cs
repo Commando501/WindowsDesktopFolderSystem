@@ -25,6 +25,17 @@ internal static class TestCatalog
         ("update acceptance uses the exact verified installer", ApplicationUpdateTests.AcceptanceUsesTheExactVerifiedInstaller),
         ("diagnostics record bounded privacy-safe events", ApplicationDiagnosticsTests.RecordsBoundedPrivacySafeEvents),
         ("diagnostics rotate within a storage bound", ApplicationDiagnosticsTests.RotatesWithinAStorageBound),
-        ("window positioning uses selected-monitor DPI", WindowPositioningTests.UsesTheSelectedMonitorAndItsDpi)
+        ("window positioning uses selected-monitor DPI", WindowPositioningTests.UsesTheSelectedMonitorAndItsDpi),
+        ("shortcut import classifies supported targets", ShortcutImportTests.ClassifiesSupportedTargets),
+        ("shortcut import rejects unsafe targets without changing files", ShortcutImportTests.RejectsUnsafeTargetsWithoutChangingFiles),
+        ("shortcut import bounds oversized batches", ShortcutImportTests.BoundsOversizedBatches),
+        ("shortcut drop reader reads file payloads", ShortcutDropDataReaderTests.ReadsFileDropPayloads),
+        ("shortcut drop reader reads one website and prefers files", ShortcutDropDataReaderTests.ReadsOneWebsiteAndPrefersFileDrop),
+        ("shortcut drop reader rejects unsupported payloads", ShortcutDropDataReaderTests.RejectsUnsupportedAndEmptyPayloads),
+        ("shortcut drop reader bounds file payloads", ShortcutDropDataReaderTests.BoundsFileDropPayloads),
+        ("shortcut batch import is stable and validator-clean", ShortcutBatchImportTests.ImportsOneStableValidatedBatch),
+        ("shortcut batch import requires a folder and skips duplicates", ShortcutBatchImportTests.RequiresAnActiveFolderAndSkipsCanonicalDuplicates),
+        ("shortcut batch import enforces library limits", ShortcutBatchImportTests.EnforcesAllLibraryCapacityLimits),
+        ("shortcut batch import formats private bounded rejections", ShortcutBatchImportTests.FormatsBoundedPrivacySafeRejections)
     ];
 }
