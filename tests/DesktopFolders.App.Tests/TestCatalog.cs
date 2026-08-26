@@ -25,6 +25,9 @@ internal static class TestCatalog
         ("update acceptance uses the exact verified installer", ApplicationUpdateTests.AcceptanceUsesTheExactVerifiedInstaller),
         ("diagnostics record bounded privacy-safe events", ApplicationDiagnosticsTests.RecordsBoundedPrivacySafeEvents),
         ("diagnostics rotate within a storage bound", ApplicationDiagnosticsTests.RotatesWithinAStorageBound),
-        ("window positioning uses selected-monitor DPI", WindowPositioningTests.UsesTheSelectedMonitorAndItsDpi)
+        ("window positioning uses selected-monitor DPI", WindowPositioningTests.UsesTheSelectedMonitorAndItsDpi),
+        ("shortcut import classifies supported targets", ShortcutImportTests.ClassifiesSupportedTargets),
+        ("shortcut import rejects unsafe targets without changing files", ShortcutImportTests.RejectsUnsafeTargetsWithoutChangingFiles),
+        ("shortcut import bounds oversized batches", ShortcutImportTests.BoundsOversizedBatches)
     ];
 }

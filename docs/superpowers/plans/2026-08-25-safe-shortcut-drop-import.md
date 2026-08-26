@@ -72,17 +72,17 @@ updater construction remains locked to `%LOCALAPPDATA%\DesktopFolders`.
   `ShortcutImportRejection`, and `ShortcutImportBatch`.
 - Produces: `IShortcutImportService.Import(IReadOnlyList<ShortcutImportInput>)`.
 
-- [ ] Add literal, behavior-focused tests for directory, `.exe`, `.lnk`, safe
+- [x] Add literal, behavior-focused tests for directory, `.exe`, `.lnk`, safe
   file, and HTTP/HTTPS classification.
-- [ ] Add rejection tests for missing paths, scripts, commands, unsafe file
+- [x] Add rejection tests for missing paths, scripts, commands, unsafe file
   extensions, non-HTTP URI schemes, control characters, oversized fields, and
   more than 256 inputs.
-- [ ] Run the App harness and verify RED because the import API is absent.
-- [ ] Implement minimal classification through `ShortcutTargetPolicy`.
-- [ ] Ensure `.exe` receives its parent working directory while `.lnk` receives
+- [x] Run the App harness and verify RED because the import API is absent.
+- [x] Implement minimal classification through `ShortcutTargetPolicy`.
+- [x] Ensure `.exe` receives its parent working directory while `.lnk` receives
   null arguments and working directory.
-- [ ] Run the App harness and verify GREEN.
-- [ ] Commit as `feat: classify safe dropped shortcut targets`.
+- [x] Run the App harness and verify GREEN.
+- [x] Commit as `feat: classify safe dropped shortcut targets`.
 
 ### Task 3: Translate bounded WPF drop payloads
 
