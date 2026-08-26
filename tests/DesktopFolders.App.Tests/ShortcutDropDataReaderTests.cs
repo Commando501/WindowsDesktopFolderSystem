@@ -88,12 +88,16 @@ internal static class ShortcutDropDataReaderTests
 
         TestSupport.Assert(wasRead, "An oversized FileDrop payload was not recognized.");
         TestSupport.Assert(
-            inputs.Count == ShortcutImportLimits.MaxInputs,
-            "The data reader did not enforce the input bound.");
+            inputs.Count == ShortcutImportLimits.MaxInputs + 1,
+            "The data reader did not retain one bounded overflow signal.");
         TestSupport.Assert(inputs[0].Value == paths[0], "The bounded payload lost its first item.");
         TestSupport.Assert(
-            inputs[^1].Value == paths[ShortcutImportLimits.MaxInputs - 1],
-            "The bounded payload did not retain the expected prefix.");
+            inputs[^1].Value == paths[ShortcutImportLimits.MaxInputs],
+            "The bounded payload did not retain the expected overflow signal.");
+        var classified = new ShortcutImportService().Import(inputs);
+        TestSupport.Assert(
+            classified.Rejected.Any(rejection => rejection.Reason.Contains("first 256", StringComparison.Ordinal)),
+            "The oversized FileDrop tail did not produce a bounded user-visible rejection.");
         return Task.CompletedTask;
     }
 }

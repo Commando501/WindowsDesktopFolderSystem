@@ -4,6 +4,10 @@ namespace DesktopFolders.App.Services;
 
 public static class ShortcutDropDataReader
 {
+    // The importer classifies MaxInputs and converts the extra item into one
+    // bounded rejection that reports an oversized tail without retaining it.
+    private const int MaxPayloadInputs = ShortcutImportLimits.MaxInputs + 1;
+
     public static bool TryRead(
         IDataObject data,
         out IReadOnlyList<ShortcutImportInput> inputs)
@@ -14,7 +18,7 @@ public static class ShortcutDropDataReader
             && data.GetData(DataFormats.FileDrop, autoConvert: false) is string[] paths)
         {
             inputs = paths
-                .Take(ShortcutImportLimits.MaxInputs)
+                .Take(MaxPayloadInputs)
                 .Select(path => new ShortcutImportInput(
                     ShortcutImportInputKind.FileSystemPath,
                     path))
